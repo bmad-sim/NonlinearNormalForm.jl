@@ -123,7 +123,7 @@ end
       fC = factorise(a ∘ real(c ∘ Cp ∘ inv(c)); canonise=canonise, damping=true, phase=phaseC, damp=dampC)
       @test dif(fC.a, f.a) < tol
       for i in 1:2
-        logC = log(TI.divvar(Cp.v[2*i-1], 2*i-1))
+        logC = log(TI.divdiff(Cp.v[2*i-1], 2*i-1))
         dphase = TI.cutord(complex(phaseC[i]) - complex(phase[i]) ∘ Cp + imag(logC)/(2*pi), 4)
         ddamp = TI.cutord(complex(dampC[i]) - complex(damp[i]) ∘ Cp + real(logC), 4)
         @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol

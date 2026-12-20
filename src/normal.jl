@@ -5,7 +5,7 @@ struct NormalForm{A,V,S}
   Σ::S
 end
 =#
-function normal(m::DAMap, order::Integer=totalorder(m); res=nothing, spin_res=nothing)
+function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=nothing)
   nhv = nhvars(m)
   nv = nvars(m)
   np = nparams(m)
@@ -308,13 +308,13 @@ function factorise_a0(a)
     # scalar part of the fixed point, to the timelike variable
     for i in 1:div(nhv, 2)
       TI.deriv!(t1, a0.v[2*i-1], ndpt)
-      TI.mulvar!(t2, t1, 2*i)
+      TI.muldiff!(t2, t1, 2*i)
       TI.add!(a0.v[nt], a0.v[nt], t2)
       TI.mul!(t2, t1, x0[2*i])
       TI.add!(a0.v[nt], a0.v[nt], t2)
 
       TI.deriv!(t1, a0.v[2*i], ndpt)
-      TI.mulvar!(t2, t1, 2*i-1)
+      TI.muldiff!(t2, t1, 2*i-1)
       TI.sub!(a0.v[nt], a0.v[nt], t2)
       TI.mul!(t2, t1, x0[2*i-1])
       TI.sub!(a0.v[nt], a0.v[nt], t2)
@@ -599,17 +599,19 @@ function log_dilation(a, to)
   nv = nvars(a)
   nd = div(nhvars(a), 2)
   A = [TI.par(a.v[row], [Int(j == col) for j in 1:nv]) for row in 1:2*nd, col in 1:2*nd]
-  dets = [TI.cutord(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1], to)
+  # A[row,col] lacks the terms whose product with the variable col is not in the TPSA
+  cut(t) = foldl(TI.cutdiff, 1:2*nd; init=t)
+  dets = [cut(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1])
           for i in 1:nd, j in 1:nd]
   deti = inv(TI.scalar.(dets))
   d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
   for _ in 1:to # each iteration is correct to one more order in the parameters
-    res = [1 - sum(TI.cutord(dets[i,j]*d2[j], to) for j in 1:nd) for i in 1:nd]
+    res = [1 - sum(cut(dets[i,j]*d2[j]) for j in 1:nd) for i in 1:nd]
     for i in 1:nd, j in 1:nd
       d2[i] += deti[i,j]*res[j]
     end
   end
-  return [TI.cutord(log(d2[i])/2, to) for i in 1:nd]
+  return [cut(log(d2[i])/2) for i in 1:nd]
 end
 
 # Returns the rotation map to put a in Courant Snyder form 
@@ -709,7 +711,7 @@ function factorise(
   # canonise >= 1:
 
   # 1) COMPUTE r_cs INCLUDING NONLINEAR PARAMETER DEPENDENCE!
-  to = totalorder(a)
+  to = totalord(a)
   # For nonlinear case we have to exponentiate to ensure symplecticity
   id = one(a)
   lin_canoniser = one(a) # linear part separately to speed up exponent
@@ -718,14 +720,16 @@ function factorise(
     # Need to include parameter dependence if nonlinear, so "var-par"
     t1 = TI.par(a.v[2*i-1], [Int(j == 2*i-1) for j in 1:nv])
     t2 = TI.par(a.v[2*i-1], [Int(j == 2*i) for j in 1:nv])
-    t = TI.cutord(sqrt(TI.cutord(t1^2, to)+TI.cutord(t2^2, to)), to)
-    cphi = TI.cutord(t1/t, to)
-    sphi = TI.cutord(t2/t, to)
+    # t1, t2 lack the terms whose product with the variable 2*i-1, 2*i is not in the TPSA
+    cut(t) = TI.cutdiff(TI.cutdiff(t, 2*i-1), 2*i)
+    t = cut(sqrt(cut(t1^2)+cut(t2^2)))
+    cphi = cut(t1/t)
+    sphi = cut(t2/t)
     if TI.scalar(sphi)*TI.scalar(t2) + TI.scalar(cphi)*TI.scalar(t1) < 0
       cphi = -cphi
       sphi = -sphi
     end
-    phi = TI.cutord(atan(sphi,cphi), to)
+    phi = cut(atan(sphi,cphi))
 
     TI.seti!(lin_canoniser.v[2*i-1], TI.scalar( cphi), 2*i-1)
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( cphi), 2*i)
@@ -733,12 +737,12 @@ function factorise(
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( sphi), 2*i-1)
 
     if !isnothing(phase)
-      TI.add!(phase[i], phase[i], TI.cutord(phi/(2*pi), to))
+      TI.add!(phase[i], phase[i], phi/(2*pi))
     end
 
     TI.seti!(phi, 0, 0) # set scalar part to zero bc linear canonization separate
-    TI.mulvar!(canoniserf.v[2*i-1], -phi, 2*i)
-    TI.mulvar!(canoniserf.v[2*i],  phi, 2*i-1)
+    TI.muldiff!(canoniserf.v[2*i-1], -phi, 2*i)
+    TI.muldiff!(canoniserf.v[2*i],  phi, 2*i-1)
   end
 
   if coast
@@ -755,12 +759,12 @@ function factorise(
     # = -dmu_x/ddelta*(x^2+px^2) - dmu_y/ddelta(y^2+py^2)
     for i in 1:div(nhv, 2)
       TI.deriv!(tmp1, canoniserf.v[2*i-1], ndpt)
-      TI.mulvar!(tmp2, tmp1, 2*i)
+      TI.muldiff!(tmp2, tmp1, 2*i)
       TI.div!(tmp2, tmp2, 2)
       TI.add!(canoniserf.v[nt], canoniserf.v[nt], tmp2)
 
       TI.deriv!(tmp1, canoniserf.v[2*i], ndpt)
-      TI.mulvar!(tmp2, tmp1, 2*i-1)
+      TI.muldiff!(tmp2, tmp1, 2*i-1)
       TI.div!(tmp2, tmp2, 2)
       TI.sub!(canoniserf.v[nt], canoniserf.v[nt], tmp2)
     end
@@ -797,7 +801,7 @@ function factorise(
       end
       TI.seti!(logd, 0, 0)
       for j in 2*i-1:2*i
-        TI.add!(canoniserf.v[j], canoniserf.v[j], TI.mulvar(logd, j))
+        TI.add!(canoniserf.v[j], canoniserf.v[j], TI.muldiff(logd, j))
       end
     end
   end
@@ -849,15 +853,15 @@ function factorise(
   to_cs = damping ? ci ∘ inv(r_cs) ∘ c : nothing
   for i in 1:div(nhv, 2)
     isnothing(phase) && isnothing(damp) && break
-    rho = TI.divvar(phi2.v[2*i-1], 2*i-1)
+    rho = TI.divdiff(phi2.v[2*i-1], 2*i-1)
     if damping
       rho = rho ∘ to_cs
       if !isnothing(damp)
-        TI.add!(damp[i], damp[i], -TI.cutvar(real(log(rho)), 2*i-1))
+        TI.add!(damp[i], damp[i], -TI.cutdiff(real(log(rho)), 2*i-1))
       end
     end
     if !isnothing(phase)
-      TI.add!(phase[i], phase[i], -TI.cutvar(angle(rho)/(2*pi), 2*i-1))
+      TI.add!(phase[i], phase[i], -TI.cutdiff(angle(rho)/(2*pi), 2*i-1))
     end
   end
   if !isnothing(phase)

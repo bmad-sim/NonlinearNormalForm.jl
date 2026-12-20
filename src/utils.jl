@@ -16,7 +16,7 @@ ndiffs(m::TaylorMap) = length(m.v)
 ndiffs(m::TaylorMap{<:Any,V}) where {V} = length(V)
 ndiffs(F::VectorField) = TI.ndiffs(first(F.v))
 nmonos(m::Union{TaylorMap,VectorField}) = TI.nmonos(first(m.v))
-totalorder(m::Union{TaylorMap,VectorField}) = TI.totalorder(first(m.v))
+totalord(m::Union{TaylorMap,VectorField}) = TI.totalord(first(m.v))
 
 # NNF-specific helpers:
 nvars(m::TaylorMap) = length(m.v0)
@@ -429,7 +429,7 @@ function checksymp(m::TaylorMap)
     s1 = [sum([Sij[k,ell]*grad[j,ell] for ell in 1:nv]) for k in 1:nv]
     for i in 1:nv
       # (without the terms that the derivatives do not have)
-      out[i,j] = foldl(TI.cutvar, 1:nv; init=sum([grad[i,k]*s1[k] for k in 1:nv]))
+      out[i,j] = foldl(TI.cutdiff, 1:nv; init=sum([grad[i,k]*s1[k] for k in 1:nv]))
     end
   end
   return out-S

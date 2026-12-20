@@ -542,7 +542,7 @@ function inv!(
   m::TaylorMap,
   m1::TaylorMap; 
   do_spin::Bool=true, 
-  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for totalorder > 1
+  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for totalord > 1
   work_q::Union{Nothing,Quaternion}=isnothing(m.q) ? nothing : zero(m.q)
 )
 
@@ -560,7 +560,7 @@ function inv!(
   clear!(m)
   setray!(m.v, v_matrix=Ri)
 
-  to = totalorder(m1)
+  to = totalord(m1)
   if to > 1
     nn = ndiffs(m)
     nv = nvars(m)
