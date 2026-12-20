@@ -542,7 +542,7 @@ function inv!(
   m::TaylorMap,
   m1::TaylorMap; 
   do_spin::Bool=true, 
-  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for maxord > 1
+  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for totalord > 1
   work_q::Union{Nothing,Quaternion}=isnothing(m.q) ? nothing : zero(m.q)
 )
 
@@ -560,8 +560,8 @@ function inv!(
   clear!(m)
   setray!(m.v, v_matrix=Ri)
 
-  mo = maxord(m1)
-  if mo > 1
+  to = totalord(m1)
+  if to > 1
     nn = ndiffs(m)
     nv = nvars(m)
     np = nparams(m)
@@ -599,10 +599,10 @@ function inv!(
     # At each step in iteration, m should contain the result up to
     # that order
     # (nothing to do for a linear map)
-    for i in 2:(all(t->TI.norm_tps(t) == 0, Ntilde) ? 1 : mo)
+    for i in 2:(all(t->TI.norm_tps(t) == 0, Ntilde) ? 1 : to)
       TI.compose!(view(tmp, 1:nv), view(Ntilde, 1:nv), m.v)
       for j in 1:nv
-        TI.cutord!(tmp[j], tmp[j], mo+1)
+        TI.cutord!(tmp[j], tmp[j], to+1)
         TI.add!(m.v[j], ri[j], tmp[j])
       end
     end

@@ -75,14 +75,14 @@ function compute_sagan_rubin(a1::DAMap{V0}, ::Val{linear}=Val{false}()) where {V
           a1∘tmp∘a1i
         end for i in 1:div(nhv, 2)
         )
-        mo = maxord(a1)
-        gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), mo)
-        C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, mo) for col in 3:4 for row in 1:2) : 0
+        to = totalord(a1)
+        gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), to)
+        C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, to) for col in 3:4 for row in 1:2) : 0
         Ct = nv > 2 ? SA[C[2,2] -C[1,2]; -C[2,1] C[1,1]] : 0
         Vi = gamma_c*I + vcat(hcat(zero(C), -C), hcat(Ct, zero(Ct)))
-        N = TI.cutord.(Vi*StaticArrays.sacollect(SMatrix{nvm,nvm,eltype(a1.v)}, TI.divvar(a1.v[row], col) for col in 1:nvm for row in 1:nvm), mo)
-        beta = StaticArrays.sacollect(SVector{div(nvm, 2),eltype(N)}, TI.cutord(N[i,i]^2, mo) for i in 1:2:nvm)
-        alpha = StaticArrays.sacollect(SVector{div(nvm, 2),eltype(N)}, TI.cutord(-N[i+1,i]*N[i,i], mo) for i in 1:2:nvm)
+        N = TI.cutord.(Vi*StaticArrays.sacollect(SMatrix{nvm,nvm,eltype(a1.v)}, TI.divvar(a1.v[row], col) for col in 1:nvm for row in 1:nvm), to)
+        beta = StaticArrays.sacollect(SVector{div(nvm, 2),eltype(N)}, TI.cutord(N[i,i]^2, to) for i in 1:2:nvm)
+        alpha = StaticArrays.sacollect(SVector{div(nvm, 2),eltype(N)}, TI.cutord(-N[i+1,i]*N[i,i], to) for i in 1:2:nvm)
         # Note that eta and zeta here are in x,px,y,py, not in a,pa,b,pb
         eta = StaticArrays.sacollect(SVector{nvm,eltype(H[1].v)}, TI.divvar(H[end].v[i], nv) for i in 1:(nvm))
         zeta = StaticArrays.sacollect(SVector{nvm,eltype(H[1].v)}, TI.divvar(H[end].v[i], nv-1) for i in 1:(nvm))
@@ -107,14 +107,14 @@ function compute_sagan_rubin(a1::DAMap{V0}, ::Val{linear}=Val{false}()) where {V
           a1∘tmp∘a1i
         end for i in 1:div(nhv, 2)
         )
-        mo = maxord(a1)
-        gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), mo)
-        C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, mo) for col in 3:4 for row in 1:2) : 0
+        to = totalord(a1)
+        gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), to)
+        C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, to) for col in 3:4 for row in 1:2) : 0
         Ct = nv > 2 ? SA[C[2,2] -C[1,2]; -C[2,1] C[1,1]] : 0
         Vi = gamma_c*I + vcat(hcat(zero(C), -C), hcat(Ct, zero(Ct)))
-        N = TI.cutord.(Vi*StaticArrays.sacollect(SMatrix{nhv,nhv,eltype(a1.v)}, TI.divvar(a1.v[row], col) for col in 1:nhv for row in 1:nhv), mo)
-        beta = StaticArrays.sacollect(SVector{div(nhv, 2),eltype(N)}, TI.cutord(N[i,i]^2, mo) for i in 1:2:nhv)
-        alpha = StaticArrays.sacollect(SVector{div(nhv, 2),eltype(N)}, TI.cutord(-N[i+1,i]*N[i,i], mo) for i in 1:2:nhv)
+        N = TI.cutord.(Vi*StaticArrays.sacollect(SMatrix{nhv,nhv,eltype(a1.v)}, TI.divvar(a1.v[row], col) for col in 1:nhv for row in 1:nhv), to)
+        beta = StaticArrays.sacollect(SVector{div(nhv, 2),eltype(N)}, TI.cutord(N[i,i]^2, to) for i in 1:2:nhv)
+        alpha = StaticArrays.sacollect(SVector{div(nhv, 2),eltype(N)}, TI.cutord(-N[i+1,i]*N[i,i], to) for i in 1:2:nhv)
         return (; beta=beta, alpha=alpha, gamma_c=gamma_c, C=C)
       end
     end

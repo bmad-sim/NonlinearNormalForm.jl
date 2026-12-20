@@ -5,11 +5,11 @@ struct NormalForm{A,V,S}
   Σ::S
 end
 =#
-function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothing)
+function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=nothing)
   nhv = nhvars(m)
   nv = nvars(m)
   np = nparams(m)
-  mo = order
+  to = order
   coast = iscoasting(m)
 
   # 1: Go to parameter-dependent fixed point to first order ONLY!
@@ -92,7 +92,7 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
     end
   end
 
-  if mo == 0
+  if to == 0
     return a0
   end
 
@@ -140,7 +140,7 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
   id = one(m1)
   nonl = zero(m1)
 
-  for i in 2:mo
+  for i in 2:to
     clear!(F)
     clear!(Fker)
 
@@ -172,7 +172,7 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
     
     an = exp(F, an) # = an ∘ ant, with ant = exp(F,id)
     # The map is only needed for the next order, and for the spin
-    if i != mo || !isnothing(m.q)
+    if i != to || !isnothing(m.q)
       keri = keri ∘ exp(-Fker, id) # inverse of exp(Fker,id) ∘ ker
       m1 = exp(-F, id) ∘ exp(F, m1) # = inv(ant) ∘ m1 ∘ ant
     end
@@ -218,7 +218,7 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
 
 
     qtmp = zero(q1)
-    for i in 1:mo
+    for i in 1:to
       # get rid of ℛ:
       linandnonl = q1*qr_inv
       # leaves 1st, 2nd, 3rd, etc terms
@@ -261,7 +261,7 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
       qnr = exp(Quaternion(zero(first(n)),n...))
 
       qs = qs*qnr # put in normalizing map
-      if i != mo
+      if i != to
         TI.compose!(qtmp, inv(qnr), m1.v)
         q1 = qtmp*q1*qnr # kill the terms in m1
       end
@@ -595,21 +595,21 @@ end
 # The logarithms of the dilations dⱼ (one per plane) of the canonisation with damping, as functions 
 # of the parameters: as in the linear case Σⱼ det(Aᵢⱼ)*dⱼ² = 1, with the 2x2 blocks Aᵢⱼ of the 
 # linear part of a
-function log_dilation(a, mo)
+function log_dilation(a, to)
   nv = nvars(a)
   nd = div(nhvars(a), 2)
   A = [TI.par(a.v[row], [Int(j == col) for j in 1:nv]) for row in 1:2*nd, col in 1:2*nd]
-  dets = [TI.cutord(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1], mo)
+  dets = [TI.cutord(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1], to)
           for i in 1:nd, j in 1:nd]
   deti = inv(TI.scalar.(dets))
   d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
-  for _ in 1:mo # each iteration is correct to one more order in the parameters
-    res = [1 - sum(TI.cutord(dets[i,j]*d2[j], mo) for j in 1:nd) for i in 1:nd]
+  for _ in 1:to # each iteration is correct to one more order in the parameters
+    res = [1 - sum(TI.cutord(dets[i,j]*d2[j], to) for j in 1:nd) for i in 1:nd]
     for i in 1:nd, j in 1:nd
       d2[i] += deti[i,j]*res[j]
     end
   end
-  return [TI.cutord(log(d2[i])/2, mo) for i in 1:nd]
+  return [TI.cutord(log(d2[i])/2, to) for i in 1:nd]
 end
 
 # Returns the rotation map to put a in Courant Snyder form 
@@ -709,7 +709,7 @@ function factorise(
   # canonise >= 1:
 
   # 1) COMPUTE r_cs INCLUDING NONLINEAR PARAMETER DEPENDENCE!
-  mo = maxord(a)
+  to = totalord(a)
   # For nonlinear case we have to exponentiate to ensure symplecticity
   id = one(a)
   lin_canoniser = one(a) # linear part separately to speed up exponent
@@ -718,14 +718,14 @@ function factorise(
     # Need to include parameter dependence if nonlinear, so "var-par"
     t1 = TI.par(a.v[2*i-1], [Int(j == 2*i-1) for j in 1:nv])
     t2 = TI.par(a.v[2*i-1], [Int(j == 2*i) for j in 1:nv])
-    t = TI.cutord(sqrt(TI.cutord(t1^2, mo)+TI.cutord(t2^2, mo)), mo)
-    cphi = TI.cutord(t1/t, mo)
-    sphi = TI.cutord(t2/t, mo)
+    t = TI.cutord(sqrt(TI.cutord(t1^2, to)+TI.cutord(t2^2, to)), to)
+    cphi = TI.cutord(t1/t, to)
+    sphi = TI.cutord(t2/t, to)
     if TI.scalar(sphi)*TI.scalar(t2) + TI.scalar(cphi)*TI.scalar(t1) < 0
       cphi = -cphi
       sphi = -sphi
     end
-    phi = TI.cutord(atan(sphi,cphi), mo)
+    phi = TI.cutord(atan(sphi,cphi), to)
 
     TI.seti!(lin_canoniser.v[2*i-1], TI.scalar( cphi), 2*i-1)
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( cphi), 2*i)
@@ -733,7 +733,7 @@ function factorise(
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( sphi), 2*i-1)
 
     if !isnothing(phase)
-      TI.add!(phase[i], phase[i], TI.cutord(phi/(2*pi), mo))
+      TI.add!(phase[i], phase[i], TI.cutord(phi/(2*pi), to))
     end
 
     TI.seti!(phi, 0, 0) # set scalar part to zero bc linear canonization separate
@@ -785,7 +785,7 @@ function factorise(
     if coast
       error("Canonization including damping and coasting beam is not supported")
     end
-    logds = log_dilation(a, mo)
+    logds = log_dilation(a, to)
     for i in 1:div(nhv, 2)
       logd = logds[i]
       if !isnothing(damp)
@@ -824,7 +824,7 @@ function factorise(
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
   hf =  zero(VectorField, b1)  # VectorField of tune shifts to keep for this particular order
-  for _ in 1:mo
+  for _ in 1:to
     h = log(b1)
     clear!(hr)
     for j in 1:nv

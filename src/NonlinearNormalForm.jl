@@ -27,7 +27,7 @@ import Base: ∘,
 import LinearAlgebra: norm
 
 import TPSAInterface as TI
-import TPSAInterface: getinit, ndiffs, maxord, nmonos
+import TPSAInterface: getinit, ndiffs, totalord, nmonos
 using LinearAlgebra,
       SkewLinearAlgebra,
       Printf,
