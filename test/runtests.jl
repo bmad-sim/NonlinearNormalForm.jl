@@ -189,6 +189,60 @@ end
     @test_throws ErrorException factorise(DAMap(v=z, nv=3, np=2); canonise=1, damping=true)
 end
 
+@testset "Total order above the order of the variables" begin
+    # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
+    # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the
+    # order in the variables: terms that are dropped before would contribute to those of total order 
+    # above mo, so only the terms up to total order mo can be right
+    function testmap(d, dispersion)
+      z = vars(d)
+      δ, k = prms(d)
+      rot(nu, x, px) = [cospi(2*nu)*x+sinpi(2*nu)*px, cospi(2*nu)*px-sinpi(2*nu)*x]
+      H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.05*z[1]*z[3]*(1+k) + 0.1*(k+δ)*z[1]^2 + 0.2*(k-δ)*z[3]^2 + 0.03*z[2]*z[3] +
+          0.1*z[1]^4 + 0.04*z[1]^3*δ + dispersion*(0.1*z[1]*δ + 0.05*z[3]*δ^2 + 0.02*z[1]*δ*k)
+      m = exp(VectorField(v=[-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]), 
+              DAMap(v=[rot(0.23, z[1], z[2])..., rot(0.31, z[3], z[4])...], nv=4))
+      q = [1, 0.1+0.2*z[1]+0.1*δ, 0.2+0.3*z[3]+0.1*k+0.1*z[1]^2, 0.5+0.1*z[2]]
+      return DAMap(v=m.v[1:4], q=q./sqrt(sum(q.^2)), nv=4)
+    end
+    quat(m) = [m.q.q0, m.q.q1, m.q.q2, m.q.q3]
+    truncated(m, d) = DAMap(v=[TPS64(t, d) for t in m.v[1:4]], q=[TPS64(t, d) for t in quat(m)], nv=4)
+    function results(m)
+      a = normal(m)
+      c = c_map(m)
+      R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
+      f = factorise(a; canonise=2)
+      phase, phased, damp = ([zero(m.v[1]), zero(m.v[1])] for _ in 1:3)
+      factorise(m ∘ f.a; canonise=2, phase=phase)
+      factorise(m ∘ f.a; canonise=2, damping=true, phase=phased, damp=damp)
+      return [inv(m).v[1:4]; R.v[1:4]; quat(R); f.a.v[1:4]], [phase; phased; damp]
+    end
+    for dispersion in (0, 1)
+      m = testmap(Descriptor(4, 6; np=2, po=3, ko=3, to=8), dispersion)
+      ref, refphase = results(truncated(m, Descriptor(4, 5; np=2, po=3, ko=3, to=7)))
+      for (mo, to) in ((4, 4), (4, 5), (4, 6), (3, 5), (2, 4))
+        d = Descriptor(4, mo; np=2, po=2, ko=2, to=to)
+        res, phase = results(truncated(m, d))
+        maxo = dispersion == 0 ? to : mo
+        monos = [o for o in Iterators.product(0:mo, 0:mo, 0:mo, 0:mo, 0:2, 0:2) if sum(o) <= maxo && TI.isvalidm(d, o)]
+        dif(t, t0, ms) = maximum(o->abs(TI.getm(t, o) - TI.getm(t0, o)), ms)
+        @test maximum(i->dif(res[i], ref[i], monos), eachindex(res)) < 1e-9
+        # Phases and dampings come from the terms of the map of one order more: 0 if the TPSA does not
+        # have the product with the variable
+        known(o, i) = TI.isvalidm(d, o .+ ntuple(j->j == i, 6))
+        for (j, t) in enumerate(phase)
+          i = isodd(j) ? 1 : 3
+          @test dif(t, refphase[j], filter(o->known(o, i) && sum(o) < maxo, monos)) < 1e-9
+          @test all(o->known(o, i) || TI.getm(t, o) == 0, monos)
+        end
+      end
+    end
+    # A symplectic map truncated at the order 3 of the variables is symplectic except for the terms that
+    # the derivatives do not have
+    d = Descriptor(4, 3; np=2, po=2, ko=2, to=5)
+    @test norm(TI.norm_tps.(NNF.checksymp(truncated(testmap(Descriptor(4, 5; np=2, po=3, ko=3, to=7), 0), d)))) < 1e-12
+end
+
 @testset "Comparison with FPP" begin
 
     tol = 1e-12

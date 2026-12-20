@@ -853,11 +853,11 @@ function factorise(
     if damping
       rho = rho ∘ to_cs
       if !isnothing(damp)
-        TI.add!(damp[i], damp[i], -TI.cutord(real(log(rho)), mo))
+        TI.add!(damp[i], damp[i], -TI.cutvar(real(log(rho)), 2*i-1))
       end
     end
     if !isnothing(phase)
-      TI.add!(phase[i], phase[i], -TI.cutord(angle(rho)/(2*pi), mo))
+      TI.add!(phase[i], phase[i], -TI.cutvar(angle(rho)/(2*pi), 2*i-1))
     end
   end
   if !isnothing(phase)

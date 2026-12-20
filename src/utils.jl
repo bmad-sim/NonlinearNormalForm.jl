@@ -422,14 +422,14 @@ end
 function checksymp(m::TaylorMap)
   nv = iscoasting(m) ? nvars(m) + 1 : nvars(m)
   Sij = S(nv)
-  mo = maxord(m)
   out = zeros(eltype(m.v), nv, nv)
   grad = [TI.deriv(m.v[i], k) for i in 1:nv, k in 1:nv]
   for j in 1:nv
     # per thesis, for given k (index) we sum
-    s1 = [sum([TI.cutord(Sij[k,ell]*grad[j,ell],mo) for ell in 1:nv]) for k in 1:nv]
+    s1 = [sum([Sij[k,ell]*grad[j,ell] for ell in 1:nv]) for k in 1:nv]
     for i in 1:nv
-      out[i,j] = sum([TI.cutord(grad[i,k]*s1[k],mo) for k in 1:nv])
+      # (without the terms that the derivatives do not have)
+      out[i,j] = foldl(TI.cutvar, 1:nv; init=sum([grad[i,k]*s1[k] for k in 1:nv]))
     end
   end
   return out-S
