@@ -32,8 +32,7 @@ using LinearAlgebra,
       SkewLinearAlgebra,
       Printf,
       StaticArrays,
-      DelimitedFiles,
-      DataStructures
+      DelimitedFiles
       
 using ReferenceFrameRotations: Quaternion, vect
 
@@ -74,8 +73,7 @@ export        TaylorMap,
               factorise_a0
               #,
               #compute_de_moivre,
-              #compute_sagan_rubin,
-              #compute_bengtsson
+              #compute_sagan_rubin
 
 
 # After experimenting I have found MVector
@@ -115,6 +113,5 @@ include("methods.jl")
 include("normal.jl")
 include("de_moivre.jl")
 include("sagan_rubin.jl")
-include("bengtsson.jl")
 
 end
