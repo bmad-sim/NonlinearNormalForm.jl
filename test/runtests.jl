@@ -189,6 +189,55 @@ end
     @test_throws ErrorException factorise(DAMap(v=z, nv=3, np=2); canonise=1, damping=true)
 end
 
+@testset "Canonisation with damping at high orders" begin
+    # With damping, the tune shifts removed one after another do not commute: from order 7 their
+    # product differs from the exponential of their sum
+    function damped(z)
+      rot = DAMap(v=[cospi(2*0.23)*z[1]+sinpi(2*0.23)*z[2], cospi(2*0.23)*z[2]-sinpi(2*0.23)*z[1]], nv=2)
+      H = 0.3*z[1]^3 + 0.5*z[1]^4 + 0.2*z[1]^2*z[2]
+      kick = exp(VectorField(v=[TI.deriv(H, 2), -TI.deriv(H, 1)]), rot)
+      return DAMap(v=[0.9*z[1] + 0.3*z[1]*(z[1]^2+z[2]^2), 0.85*z[2] + 0.3*z[2]*(z[1]^2+z[2]^2)], nv=2) ∘ kick
+    end
+    dif(m1, m2) = norm(TI.norm_tps.(m1.v[1:2] .- m2.v[1:2]))/norm(TI.norm_tps.(m2.v[1:2]))
+    tol = 1e-12
+    results = map((7, 9)) do no
+      d = Descriptor(2, no)
+      z = [TI.mono(d, i) for i in 1:2]
+      m = damped(z)
+      a = normal(m)
+      c = c_map(m)
+      phase, damp = [zero(z[1])], [zero(z[1])]
+      f = factorise(a; canonise=2, damping=true, phase=phase, damp=damp)
+      @test dif(f.a ∘ f.r, a) < tol
+      @test dif(f.a0 ∘ f.a1 ∘ f.a2, f.a) < tol
+      # a ∘ C with C a rotation and dilation in phasors that depend on the amplitude, to order 3 in it
+      w = [TI.mono(ComplexF64, d, i) for i in 1:2]
+      J = w[1]*w[2]
+      g = 0.4 + 0.3im + (0.5 + 0.7im)*J + (-0.6 + 0.2im)*J^2 + 0.8*J^3
+      gc = 0.4 - 0.3im + (0.5 - 0.7im)*J + (-0.6 - 0.2im)*J^2 + 0.8*J^3
+      Cp = exp(VectorField(v=[g*w[1], gc*w[2]]), one(c))
+      phaseC, dampC = [zero(z[1])], [zero(z[1])]
+      fC = factorise(a ∘ real(c ∘ Cp ∘ inv(c)); canonise=2, damping=true, phase=phaseC, damp=dampC)
+      @test dif(fC.a, f.a) < tol
+      logC = log(TI.divdiff(Cp.v[1], 1))
+      dphase = TI.cutdiff(complex(phaseC[1]) - complex(phase[1]) ∘ Cp + imag(logC)/(2*pi), 1)
+      ddamp = TI.cutdiff(complex(dampC[1]) - complex(damp[1]) ∘ Cp + real(logC), 1)
+      @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dphase - TI.scalar(dphase)) < tol*TI.norm_tps(phaseC[1])
+      @test TI.norm_tps(ddamp) < tol*TI.norm_tps(dampC[1])
+      # One turn later the same canonical form
+      phase1, damp1 = [zero(z[1])], [zero(z[1])]
+      f1 = factorise(m ∘ f.a; canonise=2, damping=true, phase=phase1, damp=damp1)
+      @test dif(f1.a, f.a) < tol
+      return d, phase1[1], damp1[1]
+    end
+    # The tunes and damping decrements of order 7 are those of order 9 (where known)
+    (d7, ph7, dm7), (_, ph9, dm9) = results
+    for (t7, t9) in ((ph7, ph9), (dm7, dm9))
+      @test TI.norm_tps(t7 - TI.cutdiff(TPS64(t9, d7), 1)) < tol*TI.norm_tps(t9)
+    end
+end
+
 @testset "Total order above the order of the variables" begin
     # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
     # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the

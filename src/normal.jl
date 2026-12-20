@@ -833,7 +833,10 @@ function factorise(
   id = one(b1)
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
-  hf =  zero(VectorField, b1)  # VectorField of tune shifts to keep for this particular order
+  # The tune shifts removed: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
+  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). With damping the hrₖ do not commute (dilations that depend 
+  # on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  phi2 = one(b1)
   for _ in 1:to
     h = log(b1)
     clear!(hr)
@@ -843,11 +846,10 @@ function factorise(
         is_tune_shift(j, ords, nhv) && TI.setm!(hr.v[j], v, mono)
       end
       TI.seti!(hr.v[j], 0, 0)
-      TI.add!(hf.v[j], hf.v[j], hr.v[j])
     end
     b1 = exp(-hr, b1)
+    phi2 = exp(hr, id) ∘ phi2
   end
-  phi2 = exp(hf, id)
   fac = merge(fac, (; a2=real(c ∘ b1 ∘ ci)))
   r_nonl = real(c ∘ phi2 ∘ ci)
   # (also needed for the phase of a coasting beam)
