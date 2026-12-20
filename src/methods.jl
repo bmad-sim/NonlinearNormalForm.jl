@@ -35,7 +35,7 @@ function copy!(m::Union{TaylorMap,VectorField}, m1::Union{TaylorMap,VectorField}
   end
   nv = nvars(m)
   foreach((xi, x1i)->TI.copy_tps!(xi, x1i), view(m.v, 1:nv), m1.v)
-  if m isa TaylorMap && !isnothing(m.q)
+  if !isnothing(m.q)
     foreach((qi, q1i)->TI.copy_tps!(qi, q1i), m.q, m1.q)
   end
   if m isa TaylorMap && !isnothing(m.s) && m1 isa TaylorMap
@@ -77,7 +77,7 @@ function real!(m::Union{TaylorMap,VectorField}, m1::Union{TaylorMap,VectorField}
   end
   nv = nvars(m)
   foreach((xi, x1i)->TI.real!(xi, x1i), view(m.v, 1:nv), m1.v)
-  if m isa TaylorMap && !isnothing(m.q)
+  if !isnothing(m.q)
     foreach((qi, q1i)->TI.real!(qi, q1i), m.q, m1.q)
   end
   if m isa TaylorMap && !isnothing(m.s) && m1 isa TaylorMap
@@ -93,7 +93,7 @@ function imag!(m::Union{TaylorMap,VectorField}, m1::Union{TaylorMap,VectorField}
   end
   nv = nvars(m)
   foreach((xi, x1i)->TI.imag!(xi, x1i), view(m.v, 1:nv), m1.v)
-  if m isa TaylorMap && !isnothing(m.q)
+  if !isnothing(m.q)
     foreach((qi, q1i)->TI.imag!(qi, q1i), m.q, m1.q)
   end
   if m isa TaylorMap && !isnothing(m.s) && m1 isa TaylorMap

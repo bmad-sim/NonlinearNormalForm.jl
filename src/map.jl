@@ -379,7 +379,7 @@ function $t(;
   end
 
   setray!(out_m.v, v=v, v_matrix=v_matrix)
-  if !isnothing(out_m.q) && !isnothing(q)
+  if !isnothing(out_m.q)
     setquat!(out_m.q, q=q, q_map=q_map)
   end
 
