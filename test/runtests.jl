@@ -81,6 +81,79 @@ end
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
 end
 
+@testset "Canonisation with damping" begin
+    d = Descriptor(4, 4; np=1, po=4, ko=4, to=4)
+    z = [TI.mono(d, i) for i in 1:5]
+    k = z[5]
+    # Coupled nonlinear symplectic map, then a different damping of each coordinate
+    rot = DAMap(v=[cospi(2*0.23)*z[1]+sinpi(2*0.23)*z[2], cospi(2*0.23)*z[2]-sinpi(2*0.23)*z[1],
+                   cospi(2*0.31)*z[3]+sinpi(2*0.31)*z[4], cospi(2*0.31)*z[4]-sinpi(2*0.31)*z[3]], nv=4, np=1)
+    H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.05*z[1]*z[3]*(1+k) + 0.1*k*z[1]^2 + 0.2*k*z[3]^2 + 0.03*z[2]*z[3] + 0.1*z[1]^4
+    kick = exp(VectorField(v=[TI.deriv(H, 2), -TI.deriv(H, 1), TI.deriv(H, 4), -TI.deriv(H, 3)]), rot)
+    m = DAMap(v=[(0.98-0.01*k)*z[1], 0.95*z[2]+0.01*z[2]*z[1]^2, (0.97+0.02*k)*z[3], 0.96*z[4]], nv=4, np=1) ∘ kick
+    a = normal(m)
+    c = c_map(m)
+    dif(m1, m2) = norm(TI.norm_tps.(m1.v .- m2.v))
+    tps0() = [zero(z[1]), zero(z[1])]
+    linear(a) = [TI.par(a.v[row], [Int(j == col) for j in 1:4]) for row in 1:4, col in 1:4]
+    tol = 1e-12
+
+    for canonise in (1, 2)
+      phase, damp = tps0(), tps0()
+      f = factorise(a; canonise=canonise, damping=true, phase=phase, damp=damp)
+      @test dif(f.a ∘ f.r, a) < tol
+      @test dif(f.a0 ∘ f.a1 ∘ f.a2, f.a) < tol
+      A = linear(f.a)
+      for i in 1:2 # for all values of the parameter
+        @test TI.norm_tps(TI.cutord(sum(A[2*i-1,2*j-1]*A[2*i,2*j]-A[2*i-1,2*j]*A[2*i,2*j-1] for j in 1:2) - 1, 4)) < tol
+      end
+
+      # Any other normalizing map a ∘ C has the same canonical form, and the phases and dampings 
+      # differ by those of C. C: rotations and dilations in phasors, dependent on k (and on the amplitudes)
+      w = [TI.mono(ComplexF64, d, i) for i in 1:4]
+      J = canonise == 1 ? 0 : 0.3*w[1]*w[2] - 0.2*w[3]*w[4]
+      g = [(0.05 + 0.2im)*(1+k) + (0.1 - 0.1im)*J, (-0.1 + 0.1im)*(1-k) + (0.1 + 0.2im)*J]
+      gc = [(0.05 - 0.2im)*(1+k) + (0.1 + 0.1im)*J, (-0.1 - 0.1im)*(1-k) + (0.1 - 0.2im)*J]
+      Cp = exp(VectorField(v=[g[1]*w[1], gc[1]*w[2], g[2]*w[3], gc[2]*w[4]]), one(c))
+      phaseC, dampC = tps0(), tps0()
+      fC = factorise(a ∘ real(c ∘ Cp ∘ inv(c)); canonise=canonise, damping=true, phase=phaseC, damp=dampC)
+      @test dif(fC.a, f.a) < tol
+      for i in 1:2
+        logC = log(TI.divvar(Cp.v[2*i-1], 2*i-1))
+        dphase = TI.cutord(complex(phaseC[i]) - complex(phase[i]) ∘ Cp + imag(logC)/(2*pi), 4)
+        ddamp = TI.cutord(complex(dampC[i]) - complex(damp[i]) ∘ Cp + real(logC), 4)
+        @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol
+        @test TI.norm_tps(dphase - TI.scalar(dphase)) < tol
+        @test TI.norm_tps(ddamp) < tol
+      end
+
+      # Over one turn: tunes and damping decrements
+      phase1, damp1 = tps0(), tps0()
+      f1 = factorise(m ∘ f.a; canonise=canonise, damping=true, phase=phase1, damp=damp1)
+      @test norm(TI.norm_tps.(linear(f1.a) .- linear(f.a))) < tol
+      @test canonise == 1 || dif(f1.a, f.a) < tol # (the phase depends on the amplitudes)
+      mu = log.(filter(x->imag(x) > 0, NNF.mat_eigen(NNF.jacobian(m, NNF.HVARS)).values))
+      @test sort(TI.scalar.(damp1)) ≈ sort(-real.(mu))
+      @test sort(cospi.(2 .* TI.scalar.(phase1))) ≈ sort(cos.(imag.(mu)))
+    end
+
+    # The Taylor series in the parameter against the linear canonisation at a value of the parameter
+    f, damp = nothing, tps0()
+    f = factorise(a; canonise=1, damping=true, damp=damp)
+    at(t, k0) = sum(TI.getm(t, [0,0,0,0,n])*k0^n for n in 0:3)
+    err = map((0.02, 0.01)) do k0
+      ak = DAMap(v=vars(Descriptor(4, 1)), nv=4)
+      NNF.setray!(ak.v, v_matrix=at.(linear(a), k0))
+      dampk = zeros(2)
+      fk = factorise(ak; canonise=0, damping=true, damp=dampk)
+      norm(NNF.jacobian(fk.a) - at.(linear(f.a), k0)) + norm(dampk - at.(damp, k0))
+    end
+    @test err[1] < 1e-6
+    @test 14 < err[1]/err[2] < 18 # error O(k^4)
+
+    @test_throws ErrorException factorise(DAMap(v=z, nv=3, np=2); canonise=1, damping=true)
+end
+
 @testset "Comparison with FPP" begin
 
     tol = 1e-12

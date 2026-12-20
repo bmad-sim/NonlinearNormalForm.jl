@@ -303,8 +303,9 @@ function factorise_a0(a)
     t2 = zero(t1)
     x0 = getscalar(a)
     # set the timelike variable so poisson bracket does not change:
-    # with the fixed point d(δ) and the vector field F = (d, L), L = Σ dᵢ'pᵢ - d'ₙᵢxᵢ, which is 
-    # linear in the variables, exp(F) adds L, and L at the scalar part of d, to the timelike variable
+    # for the fixed point (dx, dpx, ...)(δ) that is L = Σ (∂dx/∂δ*px - ∂dpx/∂δ*x), linear in the
+    # variables. The exponential of the vector field (dx, dpx, ..., L) adds L, and L at the 
+    # scalar part of the fixed point, to the timelike variable
     for i in 1:div(nhv, 2)
       TI.deriv!(t1, a0.v[2*i-1], ndpt)
       TI.mulvar!(t2, t1, 2*i)
@@ -591,9 +592,32 @@ function equilibrium_moments(m::DAMap, a::DAMap=normal(m,1))
   return real((A*C)*Σc*transpose(A*C))
 end
 
+# The logarithms of the dilations dⱼ (one per plane) of the canonisation with damping, as functions 
+# of the parameters: as in the linear case Σⱼ det(Aᵢⱼ)*dⱼ² = 1, with the 2x2 blocks Aᵢⱼ of the 
+# linear part of a
+function log_dilation(a, mo)
+  nv = nvars(a)
+  nd = div(nhvars(a), 2)
+  A = [TI.par(a.v[row], [Int(j == col) for j in 1:nv]) for row in 1:2*nd, col in 1:2*nd]
+  dets = [TI.cutord(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1], mo)
+          for i in 1:nd, j in 1:nd]
+  deti = inv(TI.scalar.(dets))
+  d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
+  for _ in 1:mo # each iteration is correct to one more order in the parameters
+    res = [1 - sum(TI.cutord(dets[i,j]*d2[j], mo) for j in 1:nd) for i in 1:nd]
+    for i in 1:nd, j in 1:nd
+      d2[i] += deti[i,j]*res[j]
+    end
+  end
+  return [TI.cutord(log(d2[i])/2, mo) for i in 1:nd]
+end
+
 # Returns the rotation map to put a in Courant Snyder form 
 # The phase advance can be acquired from this map by atan(r11,r22), etc etc
 # Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented
+# With damping, r also has the dilation that makes the 2x2 blocks of the linear part of a (for all
+# values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
+# dilations that depend on the amplitudes. log of the dilation is added to damp
 # With compute_r=Val(false), r is not computed and not in the result
 function factorise(
   a::DAMap;
@@ -677,8 +701,8 @@ function factorise(
       end
       setray!(canoniser.v, v_matrix=a_rot)
     end
-    a = a ∘ canoniser
-    fac = merge(_factorise(a), (; a=a))
+    a_cs = a ∘ canoniser
+    fac = merge(_factorise(a_cs), (; a=a_cs))
     return CR ? merge(fac, (; r=inv(canoniser))) : fac
   end
 
@@ -761,8 +785,21 @@ function factorise(
     if coast
       error("Canonization including damping and coasting beam is not supported")
     end
-    error("Nonlinear canonization including damping not implemented yet")
-    # See Github commit ae023593564e0ad6607b60b26b4b052c7fb0bba0 for preliminary implementation
+    logds = log_dilation(a, mo)
+    for i in 1:div(nhv, 2)
+      logd = logds[i]
+      if !isnothing(damp)
+        TI.add!(damp[i], damp[i], logd)
+      end
+      # (commutes with the rotation)
+      for j in 2*i-1:2*i
+        TI.mul!(lin_canoniser.v[j], lin_canoniser.v[j], exp(TI.scalar(logd)))
+      end
+      TI.seti!(logd, 0, 0)
+      for j in 2*i-1:2*i
+        TI.add!(canoniserf.v[j], canoniserf.v[j], TI.mulvar(logd, j))
+      end
+    end
   end
 
   r_cs = lin_canoniser ∘ exp(canoniserf, id)
@@ -806,11 +843,24 @@ function factorise(
   # (also needed for the phase of a coasting beam)
   r = CR || (coast && !isnothing(phase)) ? r_nonl ∘ inv(r_cs) : nothing
 
-  # Now need to update phase
-  if !isnothing(phase)
-    for i in 1:div(nhv, 2)
-      TI.add!(phase[i], phase[i], -TI.cutord(angle(TI.divvar(phi2.v[2*i-1], 2*i-1))/(2*pi), mo))
+  # Now need to update phase and damp
+  # With damping phi2 also has a dilation that depends on the amplitudes. Both are functions of the
+  # amplitudes in the coordinates of the input a, which the dilation in r_cs changes
+  to_cs = damping ? ci ∘ inv(r_cs) ∘ c : nothing
+  for i in 1:div(nhv, 2)
+    isnothing(phase) && isnothing(damp) && break
+    rho = TI.divvar(phi2.v[2*i-1], 2*i-1)
+    if damping
+      rho = rho ∘ to_cs
+      if !isnothing(damp)
+        TI.add!(damp[i], damp[i], -TI.cutord(real(log(rho)), mo))
+      end
     end
+    if !isnothing(phase)
+      TI.add!(phase[i], phase[i], -TI.cutord(angle(rho)/(2*pi), mo))
+    end
+  end
+  if !isnothing(phase)
     if coast
       TI.add!(phase[end], phase[end], real((ci ∘ r ∘ c).v[nt]))
       TI.seti!(phase[end], 0, nt)
