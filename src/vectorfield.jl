@@ -126,34 +126,34 @@ zero(::Type{VectorField}, F::VectorField{V,Q}) where {V,Q} = _zero(VectorField{V
 zero(::Type{VectorField}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero(VectorField{similar_eltype(V0,eltype(V)),Q}, getinit(m), nvars(m))
 
 # Copy ctor including optional TPSA init change
-function VectorField(F::VectorField; init=getinit(F))
-  V = similar_eltype(typeof(F.v), TI.init_tps_type(TI.numtype(eltype(F.v)), init))
-  Q = isnothing(F.q) ? Nothing : Quaternion{TI.init_tps_type(TI.numtype(eltype(F.v)), init)}
-  out_F = _zero(VectorField{V,Q}, init, nvars(F))
+function VectorField(F::VectorField; tpsa=getinit(F))
+  V = similar_eltype(typeof(F.v), TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa))
+  Q = isnothing(F.q) ? Nothing : Quaternion{TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa)}
+  out_F = _zero(VectorField{V,Q}, tpsa, nvars(F))
   copy!(out_F, F)
   return out_F
 end
 
 # Kwarg ctor
 function VectorField(;
-  init=nothing,
+  tpsa=nothing,
   v::Union{AbstractVector,Nothing}=nothing,
   v_matrix::Union{AbstractMatrix,UniformScaling,Nothing}=nothing,
   q::Union{Quaternion,AbstractVector,UniformScaling,Nothing}=nothing,
   q_map::Union{AbstractMatrix,Nothing}=nothing,
   spin::Union{Bool,Nothing}=nothing,
 ) 
-  if isnothing(init)
-    init = something(inferinit(v), inferinit(q), Some(nothing))
-    isnothing(init) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
+  if isnothing(tpsa)
+    tpsa = something(inferinit(v), inferinit(q), Some(nothing))
+    isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
   nv = length(v)
-  nv <= ndiffs(init) || error("Number of variables specified for VectorField ($nv) is greater than the number of differentials ($(ndiffs(init))) in the TPSA")
+  nv <= ndiffs(tpsa) || error("Number of variables specified for VectorField ($nv) is greater than the number of differentials ($(ndiffs(tpsa))) in the TPSA")
 
   # Assemble types:
   W = promote_type(map(t->(!isnothing(t) ? TI.numtype(eltype(t)) : Float64), (v, q))...)
-  TW = TI.init_tps_type(W, init)
+  TW = TI.init_tps_type(W, tpsa)
   V = isnothing(v) ? @_DEFAULT_X(nv){TW} : similar_eltype(typeof(v), TW)
   
   if isnothing(spin)
@@ -165,7 +165,7 @@ function VectorField(;
   end
 
   # Construct vector field:
-  out_F = _zero(VectorField{V,Q}, init, nv)
+  out_F = _zero(VectorField{V,Q}, tpsa, nv)
 
   setray!(out_F.v, v=v, v_matrix=v_matrix)
   if !isnothing(out_F.q)

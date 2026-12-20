@@ -48,7 +48,7 @@ end
               q=Quaternion(1+x[1], 0.2*x[2], x[3]^2, 0.1*k))
 
     @test norm(copy(F)) == norm(F) && norm(copy(F)-F) == 0
-    @test norm(VectorField(F; init=d) - F) == 0
+    @test norm(VectorField(F; tpsa=d) - F) == 0
 
     # exp and log are inverse, with spin (also a spin rotation to 0th order)
     Fs = copy(F)
@@ -78,7 +78,7 @@ end
     @test all(i->TI.norm_tps(q[i]-qg[i]) < tol, 1:4)
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
-    @test [DAMap(init=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
+    @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
 end
 
 @testset "Comparison with FPP" begin

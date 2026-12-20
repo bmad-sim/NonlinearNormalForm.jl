@@ -272,19 +272,19 @@ end
 zero(::Type{$t}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero($t{V0,V,Q,S}, getinit(m), nvars(m), m)
 
 # Copy ctor including optional TPSA init change
-function $t(m::TaylorMap; init=getinit(m))
+function $t(m::TaylorMap; tpsa=getinit(m))
   V0 = typeof(m.v0)
-  V = similar_eltype(typeof(m.v), TI.init_tps_type(eltype(V0), init))
-  Q = isnothing(m.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), init)}
+  V = similar_eltype(typeof(m.v), TI.init_tps_type(eltype(V0), tpsa))
+  Q = isnothing(m.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), tpsa)}
   S = typeof(m.s)
-  out_m = _zero($t{V0,V,Q,S}, init, nvars(m), m)
+  out_m = _zero($t{V0,V,Q,S}, tpsa, nvars(m), m)
   copy!(out_m, m)
   return out_m
 end
 
 # Kwarg ctor:
 function $t(;
-  init=nothing,
+  tpsa=nothing,
   nv::Union{Integer,Nothing}=nothing,
   np::Union{Integer,Nothing}=nothing,
   v0::Union{AbstractArray,Nothing}=nothing,
@@ -306,9 +306,9 @@ function $t(;
     q = reshape(q, (4))
   end
 
-  if isnothing(init)
-    init = something(inferinit(v), inferinit(q), Some(nothing))
-    isnothing(init) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
+  if isnothing(tpsa)
+    tpsa = something(inferinit(v), inferinit(q), Some(nothing))
+    isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
   # Try to infer nv if not provided
@@ -340,16 +340,16 @@ function $t(;
 
 
   if isnothing(np)
-    np = ndiffs(init) - nv
+    np = ndiffs(tpsa) - nv
   end
 
   nn = nv+np
-  # Check if nv+np agrees with ndiffs in init
-  nn == ndiffs(init) || error("Number of variables + parameters does not agree with the number of differentials in the TPSA")
+  # Check if nv+np agrees with ndiffs in tpsa
+  nn == ndiffs(tpsa) || error("Number of variables + parameters does not agree with the number of differentials in the TPSA")
 
   # Assemble types:
   W = promote_type(map(t->(!isnothing(t) ? TI.numtype(eltype(t)) : Float64), (v0, v, q, s))...)
-  TW = TI.init_tps_type(W, init)
+  TW = TI.init_tps_type(W, tpsa)
   V0 =  @_DEFAULT_X0(nv){W} #isnothing(v0) ? @_DEFAULT_X0(nv){W} : similar_eltype(typeof(v0), W)
   V = @_DEFAULT_X(nn){TW} #isnothing(v) ? @_DEFAULT_X(nn){TW} : similar_eltype(typeof(v), TW)
 
@@ -369,10 +369,10 @@ function $t(;
     S = Nothing
   end
 
-  #return $t{V0,V,Q,S}, init, nv
+  #return $t{V0,V,Q,S}, tpsa, nv
 
   # Construct map:
-  out_m = _zero($t{V0,V,Q,S}, init, nv)
+  out_m = _zero($t{V0,V,Q,S}, tpsa, nv)
 
   if !isnothing(v0)
     out_m.v0 .= v0

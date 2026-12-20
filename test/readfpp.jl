@@ -54,7 +54,7 @@ function read_fpp_map(file; stochastic::Union{Nothing,Bool}=nothing,spin::Union{
     npt = np
   end
   d = Val(Descriptor(nvt, no; np=npt, po=no, ko=no, to=no)) # (static Descriptor resolution)
-  m = complex(DAMap(init=d,nv=nvt,np=npt,stochastic=stochastic,spin=spin))
+  m = complex(DAMap(tpsa=d,nv=nvt,np=npt,stochastic=stochastic,spin=spin))
 
   idx=3
   data=data[3:end,:]
