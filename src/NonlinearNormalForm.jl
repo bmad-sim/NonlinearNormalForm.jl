@@ -72,8 +72,7 @@ export        TaylorMap,
               factorise,
               factorise_a0
               #,
-              #compute_de_moivre,
-              #compute_sagan_rubin
+              #compute_de_moivre
 
 
 # After experimenting I have found MVector
@@ -112,6 +111,5 @@ include("operators.jl")
 include("methods.jl")
 include("normal.jl")
 include("de_moivre.jl")
-include("sagan_rubin.jl")
 
 end
