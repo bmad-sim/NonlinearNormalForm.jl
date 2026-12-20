@@ -6,7 +6,6 @@ struct NormalForm{A,V,S}
 end
 =#
 function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothing)
-  nn = ndiffs(m)
   nhv = nhvars(m)
   nv = nvars(m)
   np = nparams(m)
@@ -101,8 +100,8 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
   # We calculate the matrix A1 such that inv(A1)*M0*A1 is a rotation matrix
   # of each oscillating plane
   Mt = jacobiant(m, HVARS) # parameters (+ coast) never included
-  F = mat_eigen(Mt, phase_modes=false) # Returns eigenvectors with vⱼ'*S*vⱼ = +im for odd j, and -im for even j
-  a1_inv_matrix = real(c_jacobian(m, HVARS)*transpose(F.vectors))
+  E = mat_eigen(Mt, phase_modes=false) # Returns eigenvectors with vⱼ'*S*vⱼ = +im for odd j, and -im for even j
+  a1_inv_matrix = real(c_jacobian(m, HVARS)*transpose(E.vectors))
 
   a1 = one(m)
   setray!(a1.v, v_matrix=inv(a1_inv_matrix))
@@ -137,11 +136,9 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
   Fker =  zero(VectorField, m1)  # VectorField of tune shifts to keep for this particular order
 
   ords = similar(m1.v, Int) # monomial orders
-  tmpmono = zeros(UInt8, nn) # same as ords but GTPSA v1.4.0 only compatible with this (UInt8 and Vector type) right now
 
   id = one(m1)
 
-  v = Ref{TI.numtype(eltype(m1.v))}() # monomial value 
   for i in 2:mo
     clear!(F)
     clear!(Fker)
@@ -163,9 +160,8 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
 
     # For each variable in the nonlinear map
     for j in 1:nv
-      idx = TI.cycle!(nonl.v[j], 0, mono=tmpmono, val=v)
-      while idx > 0
-        ords .= tmpmono
+      TI.foreach_term(nonl.v[j]) do mono, v
+        ords .= mono
         # Tune shifts should be left in the map (kernel) because we cannot remove them
         # if there is damping, we technically could remove them
         if !is_tune_shift(j, ords, nhv) && !is_orbital_resonance(j, ords, nhv, res, spin_res) # then remove it
@@ -174,11 +170,10 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
           for k in 1:nhv # ignore coasting plane
             lam *= eg[k]^ords[k]
           end
-          TI.setm!(F.v[j], v[]/(1-lam), tmpmono)
+          TI.setm!(F.v[j], v/(1-lam), mono)
         else # cannot remove it - add to kernel (if close to res and res is specified it will nearly blow up)
-          TI.setm!(Fker.v[j], v[], tmpmono)
+          TI.setm!(Fker.v[j], v, mono)
         end
-        idx = TI.cycle!(nonl.v[j], idx, mono=tmpmono, val=v)
       end
     end
     
@@ -266,9 +261,9 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
 
       # now kill the terms
       for j in 1:3
-        idx = TI.cycle!(nr_s[j], 0, mono=tmpmono, val=v)
-        while idx > 0
-          ords .= tmpmono
+        TI.foreach_term(nr_s[j]) do mono, v
+          all(iszero, mono) && return # (the scalar part is cleaned up already)
+          ords .= mono
           # We remove every term in v and z, tune shifts will only be left in y component
           # because of how we defined everything
           # NOTE SPIN RESONANCES WILL HAPPEN WHEN j != 2 SO WE CHECK THAT FIRST!!
@@ -277,15 +272,14 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
             for k in 1:nhv # ignore coasting plane
               lam *= eg[k]^ords[k]
             end
-            TI.setm!(na[j], v[]/(1-lam), tmpmono)
+            TI.setm!(na[j], v/(1-lam), mono)
           end
-          idx = TI.cycle!(nr_s[j], idx, mono=tmpmono, val=v)
         end
       end
       # Now exit the basis and exponentiate
-      na = SA[(na[1]+na[3])/2, na[2], im*(na[1]-na[3])/2]
+      n = SA[(na[1]+na[3])/2, na[2], im*(na[1]-na[3])/2]
       qnr = one(c)
-      setquat!(qnr.q, q=exp(Quaternion(zero(first(na)),na...)))
+      setquat!(qnr.q, q=exp(Quaternion(zero(first(n)),n...)))
 
       aspin = aspin ∘ qnr # put in normalizing map
       m1 = inv(qnr) ∘ m1 ∘ qnr # kill the terms in m1
@@ -329,20 +323,15 @@ function factorise_a0(a)
     TI.clear!(vf.v[nt])
     t1 = zero(vf.v[nt])
     t2 = zero(t1)
-    tm = zero(t1)
     # set the timelike variable so poisson bracket does not change
     for i in 1:div(nhv, 2)
-      TI.clear!(tm)
       TI.deriv!(t1, vf.v[2*i-1], ndpt)
-      TI.seti!(tm, 1, 2*i)
-      TI.mul!(t2, t1, tm)
+      TI.mulvar!(t2, t1, 2*i)
       TI.add!(vf.v[nt], vf.v[nt], t2)
 
       TI.deriv!(t1, vf.v[2*i], ndpt)
-      TI.clear!(tm)
-      TI.seti!(tm, -1, 2*i-1)
-      TI.mul!(t2, t1, tm)
-      TI.add!(vf.v[nt], vf.v[nt], t2)
+      TI.mulvar!(t2, t1, 2*i-1)
+      TI.sub!(vf.v[nt], vf.v[nt], t2)
     end
     a0 = exp(vf,exp(-vf,id) ∘ a0 + I)
     # Need to reset the scalar part:
@@ -359,7 +348,6 @@ end
 function _factorise(a)
   nv = nvars(a)
   nhv = nhvars(a)
-  nn = ndiffs(a)
   coast = iscoasting(a)
 
   if !isnothing(a.q)
@@ -372,38 +360,22 @@ function _factorise(a)
   a0 = factorise_a0(a)
   a1t = inv(a0)*a
   a1 = zero(a1t)
-  ords = zeros(UInt8, nn)
-  tmp = zero(a1.v[1])
 
   # Gets the linear part but retains nonlinear parameter dependence
-  v = Ref{TI.numtype(eltype(a1t.v))}() # monomial value 
   for i in 1:nhv
-    TI.clear!(tmp)
-    ords .= 0
-    idx = TI.cycle!(a1t.v[i], 0, mono=ords, val=v)
-    while idx > -1
-      if sum(view(ords, 1:nhv)) == 1
-        TI.setm!(tmp, v[], ords)
-      end
-      idx = TI.cycle!(a1t.v[i], idx, mono=ords, val=v)
+    TI.foreach_term(a1t.v[i]) do mono, v
+      sum(view(mono, 1:nhv)) == 1 && TI.setm!(a1.v[i], v, mono)
     end
-    TI.copy_tps!(a1.v[i], tmp)
   end
 
   # for the coasting part need to remove quadratic orbital part:
   if coast
-    TI.clear!(tmp)
-    ords .= 0
     nt = nv
-    idx = TI.cycle!(a1t.v[nt], 0, mono=ords, val=v)
-    while idx > -1
-      if sum(view(ords, 1:nhv)) <= 2
-        TI.setm!(tmp, v[], ords)
-      end
-      idx = TI.cycle!(a1t.v[nt], idx, mono=ords, val=v)
+    TI.foreach_term(a1t.v[nt]) do mono, v
+      sum(view(mono, 1:nhv)) <= 2 && TI.setm!(a1.v[nt], v, mono)
     end
-    TI.seti!(tmp, 1, nt)
-    TI.copy_tps!(a1.v[nt], tmp)
+    TI.seti!(a1.v[nt], 0, 0)
+    TI.seti!(a1.v[nt], 1, nt)
   end
 
   if !isnothing(a.q)
@@ -621,7 +593,6 @@ function factorise(
   damp=nothing,
   compute_r::Val{CR}=Val{true}()
 ) where {CR}
-  nn = ndiffs(a)
   nv = nvars(a)
   nhv = nhvars(a)
   coast = iscoasting(a)
@@ -711,8 +682,8 @@ function factorise(
   canoniserf = zero(VectorField, a)
   for i in 1:div(nhv, 2) # for each harmonic oscillator
     # Need to include parameter dependence if nonlinear, so "var-par"
-    t1 = fast_var_slice(a.v[2*i-1], 2*i-1, nv; par=true)
-    t2 = fast_var_slice(a.v[2*i-1], 2*i,   nv; par=true)
+    t1 = TI.par(a.v[2*i-1], [Int(j == 2*i-1) for j in 1:nv])
+    t2 = TI.par(a.v[2*i-1], [Int(j == 2*i) for j in 1:nv])
     t = TI.cutord(sqrt(TI.cutord(t1^2, mo)+TI.cutord(t2^2, mo)), mo)
     cphi = TI.cutord(t1/t, mo)
     sphi = TI.cutord(t2/t, mo)
@@ -732,8 +703,8 @@ function factorise(
     end
 
     TI.seti!(phi, 0, 0) # set scalar part to zero bc linear canonization separate
-    factor_in!(canoniserf.v[2*i-1], -phi, 2*i)
-    factor_in!(canoniserf.v[2*i],  phi, 2*i-1)
+    TI.mulvar!(canoniserf.v[2*i-1], -phi, 2*i)
+    TI.mulvar!(canoniserf.v[2*i],  phi, 2*i-1)
   end
 
   if coast
@@ -743,31 +714,27 @@ function factorise(
     TI.clear!(canoniserf.v[nt])
     tmp1 = zero(canoniserf.v[nt])
     tmp2 = zero(canoniserf.v[nt])
-    tmp3 = zero(canoniserf.v[nt])
     # set the timelike variable so poisson bracket does not change
     # have :mu_x(delta)(x^2+px^2) + mu_y(delta)(y^2+py^2):
     # so for time like variable we have 
     # -\partial_\delta  (mu_x(delta)(x^2+px^2) + mu_y(delta)(y^2+py^2))
     # = -dmu_x/ddelta*(x^2+px^2) - dmu_y/ddelta(y^2+py^2)
     for i in 1:div(nhv, 2)
-      TI.clear!(tmp3)
       TI.deriv!(tmp1, canoniserf.v[2*i-1], ndpt)
-      TI.seti!(tmp3, 1, 2*i)
-      TI.mul!(tmp2, tmp1, tmp3)
-      TI.div!(tmp3, tmp2, 2)
-      TI.add!(canoniserf.v[nt], canoniserf.v[nt], tmp3)
+      TI.mulvar!(tmp2, tmp1, 2*i)
+      TI.div!(tmp2, tmp2, 2)
+      TI.add!(canoniserf.v[nt], canoniserf.v[nt], tmp2)
 
       TI.deriv!(tmp1, canoniserf.v[2*i], ndpt)
-      TI.clear!(tmp3)
-      TI.seti!(tmp3, -1, 2*i-1)
-      TI.mul!(tmp2, tmp1, tmp3)
-      TI.div!(tmp3, tmp2, 2)
-      TI.add!(canoniserf.v[nt], canoniserf.v[nt], tmp3)
+      TI.mulvar!(tmp2, tmp1, 2*i-1)
+      TI.div!(tmp2, tmp2, 2)
+      TI.sub!(canoniserf.v[nt], canoniserf.v[nt], tmp2)
     end
             
     # get delta dependent part only
     # this makes sure doesn't blow up, have to remove
-    slip = fast_var_slice(a.v[nt], ndpt, nv; all_ords=true)
+    slip = TI.par(a.v[nt], zeros(Int, nv))
+    TI.seti!(slip, 0, 0)
     if canonise == 1 && !isnothing(phase)
       TI.add!(phase[end], phase[end], slip)
     end
@@ -806,9 +773,7 @@ function factorise(
   b1 = ci ∘ fac.a2 ∘ c
 
   ords = similar(a.v, Int) # monomial orders
-  tmpmono = zeros(UInt8, nn) # same as ords but GTPSA v1.4.0 only compatible with this (UInt8 and Vector type) right now
   id = one(b1)
-  v = Ref{TI.numtype(eltype(b1.v))}() # monomial value 
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
   hf =  zero(VectorField, b1)  # VectorField of tune shifts to keep for this particular order
@@ -816,14 +781,11 @@ function factorise(
     h = log(b1)
     clear!(hr)
     for j in 1:nv
-      idx = TI.cycle!(h.v[j], 0, mono=tmpmono, val=v)
-      while idx > 0
-        ords .= tmpmono
-        if is_tune_shift(j, ords, nhv)
-          TI.setm!(hr.v[j], TI.getm(hr.v[j], tmpmono)+v[], tmpmono)
-        end
-        idx = TI.cycle!(h.v[j], idx, mono=tmpmono, val=v)
+      TI.foreach_term(h.v[j]) do mono, v
+        ords .= mono
+        is_tune_shift(j, ords, nhv) && TI.setm!(hr.v[j], v, mono)
       end
+      TI.seti!(hr.v[j], 0, 0)
       TI.add!(hf.v[j], hf.v[j], hr.v[j])
     end
     b1 = exp(-hr, b1)
@@ -837,7 +799,7 @@ function factorise(
   # Now need to update phase
   if !isnothing(phase)
     for i in 1:div(nhv, 2)
-      TI.add!(phase[i], phase[i], -TI.cutord(angle(factor_out(phi2.v[2*i-1], 2*i-1))/(2*pi), mo))
+      TI.add!(phase[i], phase[i], -TI.cutord(angle(TI.divvar(phi2.v[2*i-1], 2*i-1))/(2*pi), mo))
     end
     if coast
       TI.add!(phase[end], phase[end], real((ci ∘ r ∘ c).v[nt]))
