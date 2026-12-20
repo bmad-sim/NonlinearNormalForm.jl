@@ -112,11 +112,11 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
 
   c = c_map(m)
   ci = ci_map(m)
-  m0 = inv(a0) ∘ m ∘ a0
-  m1 = a1i ∘ m0 ∘ a1
 
   # 3: Go into phasor's basis
-  m1 = ci ∘ m1 ∘ c
+  # (the linear maps first: only one composition of m with a map from the right)
+  al = a0 ∘ a1 ∘ c
+  m1 = (ci ∘ a1i ∘ inv(a0)) ∘ m ∘ al
 
   # ---- Nonlinear -----
   # 4: Nonlinear algorithm
@@ -131,13 +131,14 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
   eg = diag(jacobian(ri, HVARS))
 
   an = one(m1)
-  ker = one(m1) # current kernel (containing only tune shifts and maybe resonance)
+  keri = one(m1) # inverse of the current kernel (containing only tune shifts and maybe resonance)
   F =  zero(VectorField, m1)  # VectorField of monomials to remove for this particular order 
   Fker =  zero(VectorField, m1)  # VectorField of tune shifts to keep for this particular order
 
   ords = similar(m1.v, Int) # monomial orders
 
   id = one(m1)
+  nonl = zero(m1)
 
   for i in 2:mo
     clear!(F)
@@ -145,22 +146,14 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
 
     # Here, we have 
     # m1 = ℛexp(K)(ℐ+ϵ²𝒞₂) 
-    # get rid of ℛ: below does:
-    nonl = m1 ∘ ri
-    nonl = nonl ∘ inv(ker) # get rid of kernel
-    # compose!(tmps[1], m1, ri, do_stochastic=false)
-    # inv!(tmps[2], ker)
-    # compose!(tmps[3], tmps[1], tmps[2], do_stochastic=false) # get rid of kernel
-
-    nonl = getord(nonl, i)
-    #setquat!(nonl.q, q=I)
-    #getord!(tmps[3], tmps[3], i) # Get only the leading order to stay in symplectic group 
-    # nonl = tmps[3]
-    # now nonl = ϵ²𝒞₂
+    # get rid of ℛ and the kernel, and get only the leading order to stay in symplectic group
+    compose!(nonl, m1, ri ∘ keri, do_spin=false, do_stochastic=false)
+    nonli = getord(nonl, i, do_spin=false)
+    # now nonli = ϵ²𝒞₂
 
     # For each variable in the nonlinear map
     for j in 1:nv
-      TI.foreach_term(nonl.v[j]) do mono, v
+      TI.foreach_term(nonli.v[j]) do mono, v
         ords .= mono
         # Tune shifts should be left in the map (kernel) because we cannot remove them
         # if there is damping, we technically could remove them
@@ -177,29 +170,15 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
       end
     end
     
-    kert = exp(Fker,id) # I + Fker 
-    ker = kert ∘ ker
-
-
-    ant = exp(F,id) # I + F
-    an = an ∘ ant
-    m1 = inv(ant) ∘ m1 ∘ ant
-    
-#=
-    exp!(tmps[3], Fker, id, work_maps=(tmps[1],tmps[2]))
-    compose!(tmps[2], tmps[3], ker, do_stochastic=false)
-    copy!(ker, tmps[2])
-
-    exp!(tmps[3], F, id, work_maps=(tmps[1],tmps[2]))
-    compose!(tmps[2], an, tmps[3], do_stochastic=false)
-    copy!(an, tmps[2])
-    inv!(tmps[2], tmps[3])
-    compose!(tmps[1], tmps[2], m1, do_stochastic=false)
-    compose!(m1, tmps[1], tmps[3], do_stochastic=false)
-  =#
+    an = exp(F, an) # = an ∘ ant, with ant = exp(F,id)
+    # The map is only needed for the next order, and for the spin
+    if i != mo || !isnothing(m.q)
+      keri = keri ∘ exp(-Fker, id) # inverse of exp(Fker,id) ∘ ker
+      m1 = exp(-F, id) ∘ exp(F, m1) # = inv(ant) ∘ m1 ∘ ant
+    end
   end
 
-  a = a0 ∘ a1 ∘ c ∘ an ∘ ci
+  a = al ∘ an ∘ ci
 
   # Fully nonlinear map in regular basis
 
@@ -221,38 +200,39 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
     else
       qr = Quaternion(cos(alpha/2), sin(alpha/2)*n0[3]/nrm, 0, -sin(alpha/2)*n0[1]/nrm)
     end
+    # From here on only the spin changes: with maps s that are the identity in the orbital part,
+    # m1 ∘ s = (m1.v, m1.q*s.q) and inv(s) ∘ m1 = (m1.v, inv(s.q)(m1.v)*m1.q)
+    setscalar!(m1, 0)
     # now concatenate m1:
-    aspin = one(m)
-    setquat!(aspin.q, q=qr)
-    m1 = inv(aspin) ∘ m1 ∘ aspin # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
-    nu0 = 2*acos(TI.scalar(m1.q.q0))  # closed orbit spin tune ( i guess we could have gotten this earlier?)
+    qs = setquat!(zero(m1.q), q=qr) # quaternion of the normalizing map
+    q1 = inv(qs)*m1.q*qs # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
+    nu0 = 2*acos(TI.scalar(q1.q0))  # closed orbit spin tune ( i guess we could have gotten this earlier?)
     # it is equal to  2*acos(Quaternion(scalar.(m.q)).q0) (i.e. before transforming)
     # Now we start killing the spin. The first step is to start with a map 
     # (identity in orbital because we are done with orbital) that does this zero order rotation
-    qr_inv = one(m)
-    setquat!(qr_inv.q, q=inv(Quaternion(TI.scalar.(m1.q))))
+    qr_inv = setquat!(zero(m1.q), q=inv(Quaternion(TI.scalar.(q1))))
     # Now store analogous to eg -> egspin
     egspin = SA[cos(nu0)+im*sin(nu0), 1, cos(nu0)-im*sin(nu0)]
 
 
 
 
+    qtmp = zero(q1)
     for i in 1:mo
       # get rid of ℛ:
-      # linandnonl = m1.q(I)*qr_inv.q
-      linandnonl = m1 ∘ qr_inv
+      linandnonl = q1*qr_inv
       # leaves 1st, 2nd, 3rd, etc terms
       
       # linandnonl contains identity quaternion + delta
       # the quaternion can be written as exp(delta) = 1+delta+delta^2 etc
-      # We see at the first iteration, linandnonl.q.q0 contains only second order stuff
+      # We see at the first iteration, linandnonl.q0 contains only second order stuff
       # (not first order). i.e. to leading order the scalar part is cleaned up but the vector
       # part is not (first order stuff here). At the next iteration the q0 part will be only third 
       # order and vector part second order, etc. q0 cleans up itself
       
       # vector part:
       # _s = _something bc I'm only partially understanding this 
-      n_s = vect(linandnonl.q)
+      n_s = vect(linandnonl)
       # Now we go into eigen-operators of spin 
       # so we can identify the terms to kill much more easily
       nr_s = MVector(n_s[1]-im*n_s[3], n_s[2], n_s[1]+im*n_s[3])
@@ -278,13 +258,15 @@ function normal(m::DAMap, order::Integer=maxord(m); res=nothing, spin_res=nothin
       end
       # Now exit the basis and exponentiate
       n = SA[(na[1]+na[3])/2, na[2], im*(na[1]-na[3])/2]
-      qnr = one(c)
-      setquat!(qnr.q, q=exp(Quaternion(zero(first(n)),n...)))
+      qnr = exp(Quaternion(zero(first(n)),n...))
 
-      aspin = aspin ∘ qnr # put in normalizing map
-      m1 = inv(qnr) ∘ m1 ∘ qnr # kill the terms in m1
+      qs = qs*qnr # put in normalizing map
+      if i != mo
+        TI.compose!(qtmp, inv(qnr), m1.v)
+        q1 = qtmp*q1*qnr # kill the terms in m1
+      end
     end
-    a = a ∘ c ∘ aspin ∘ ci
+    TI.compose!(a.q, qs, ci.v) # = a ∘ c ∘ (I, qs) ∘ ci, a.q is the identity so far
   end
 
   return real(a)
@@ -304,7 +286,11 @@ function factorise_a0(a)
   nhv = nhvars(a)
 
   # Simply get parameter dependent part
-  a0 = a ∘ zero(a)
+  a0 = zero(a)
+  ords = zeros(Int, nv)
+  for i in 1:nv
+    TI.par!(a0.v[i], a.v[i], ords)
+  end
 
   if iscoasting(a)
     # At the moment, modulations are NOT implemented  in this package.
@@ -313,32 +299,31 @@ function factorise_a0(a)
     # to implement modulations make sure there is no coasting
     nt = nv
     ndpt = nv+1
-    id = one(a)
-    vf = zero(VectorField, a)
-    setray!(vf.v; v=view(a0.v, 1:nv))
-    if !isnothing(a0.q)
-      setquat!(vf.q; q=a0.q)
-    end
-    #vf = VectorField(v=view(a0.v, 1:nv), q=a0.q)
-    TI.clear!(vf.v[nt])
-    t1 = zero(vf.v[nt])
+    t1 = zero(a0.v[nt])
     t2 = zero(t1)
-    # set the timelike variable so poisson bracket does not change
+    x0 = getscalar(a)
+    # set the timelike variable so poisson bracket does not change:
+    # with the fixed point d(δ) and the vector field F = (d, L), L = Σ dᵢ'pᵢ - d'ₙᵢxᵢ, which is 
+    # linear in the variables, exp(F) adds L, and L at the scalar part of d, to the timelike variable
     for i in 1:div(nhv, 2)
-      TI.deriv!(t1, vf.v[2*i-1], ndpt)
+      TI.deriv!(t1, a0.v[2*i-1], ndpt)
       TI.mulvar!(t2, t1, 2*i)
-      TI.add!(vf.v[nt], vf.v[nt], t2)
+      TI.add!(a0.v[nt], a0.v[nt], t2)
+      TI.mul!(t2, t1, x0[2*i])
+      TI.add!(a0.v[nt], a0.v[nt], t2)
 
-      TI.deriv!(t1, vf.v[2*i], ndpt)
+      TI.deriv!(t1, a0.v[2*i], ndpt)
       TI.mulvar!(t2, t1, 2*i-1)
-      TI.sub!(vf.v[nt], vf.v[nt], t2)
+      TI.sub!(a0.v[nt], a0.v[nt], t2)
+      TI.mul!(t2, t1, x0[2*i-1])
+      TI.sub!(a0.v[nt], a0.v[nt], t2)
     end
-    a0 = exp(vf,exp(-vf,id) ∘ a0 + I)
     # Need to reset the scalar part:
-    setray!(view(a0.v, 1:nv), scalar=getscalar(a))
-  else
-    add!(a0, a0, I)
+    TI.seti!(a0.v[nt], x0[nt], 0)
+  elseif !isnothing(a.s)
+    a0.s .= a.s
   end
+  add!(a0, a0, I)
   return a0
 end
 
@@ -352,13 +337,37 @@ function _factorise(a)
 
   if !isnothing(a.q)
     as = one(a)
-    tmp = inv(a)
-    setquat!(tmp.q, q=I)
-    TI.compose!(as.q, a.q, tmp.v)
+    TI.compose!(as.q, a.q, inv(a, do_spin=false).v)
   end
 
   a0 = factorise_a0(a)
-  a1t = inv(a0)*a
+  # a1t = inv(a0)*a: in the variables a0 is the identity, plus terms that depend on the parameters 
+  # only, and for a coasting beam terms linear in the variables in the timelike variable
+  a1t = zero(a)
+  a1t.v0 .= a.v0
+  for i in 1:nhv
+    TI.sub!(a1t.v[i], a.v[i], a0.v[i])
+    TI.seti!(a1t.v[i], TI.geti(a.v[i], i), i)
+    TI.seti!(a1t.v[i], 0, 0)
+  end
+  if coast
+    ords = zeros(Int, nv)
+    t1 = TI.par(a0.v[nv], ords)
+    t2 = zero(t1)
+    TI.sub!(a1t.v[nv], a.v[nv], t1)
+    TI.seti!(a1t.v[nv], 0, 0)
+    for j in 1:nhv
+      ords[j] = 1
+      TI.par!(t1, a0.v[nv], ords)
+      ords[j] = 0
+      TI.mul!(t2, t1, a1t.v[j])
+      TI.sub!(a1t.v[nv], a1t.v[nv], t2)
+    end
+  end
+  if !isnothing(a.s)
+    M = inv(jacobian(a0))
+    a1t.s .= M*a.s*transpose(M)
+  end
   a1 = zero(a1t)
 
   # Gets the linear part but retains nonlinear parameter dependence
@@ -382,7 +391,8 @@ function _factorise(a)
     setquat!(a1.q, q=I)
   end
 
-  a2 = inv(a1) ∘ a1t
+  a2 = zero(a1t)
+  compose!(a2, inv(a1, do_spin=false), a1t, do_spin=false)
 
   if !isnothing(a.q)
     setquat!(a2.q, q=I)
