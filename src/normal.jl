@@ -621,6 +621,12 @@ end
 # values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
 # dilations that depend on the amplitudes. log of the dilation is added to damp
 # With compute_r=Val(false), r is not computed and not in the result
+# For a coasting beam, canonise >= 1 adds -dφᵢ/dδ (xᵢ² + pxᵢ²)/2 to the timelike variable, with φᵢ the
+# phase of plane i. Its terms xᵢ²p and pxᵢ²p (p a monomial of δ and the parameters) for which p*δ*xᵢ 
+# is not in the TPSA (e.g. p of order po, if δ is a parameter) lack the terms of dφᵢ/dδ that need 
+# higher orders: they differ from those of a TPSA with higher orders by a function of the amplitudes 
+# and δ, which commutes with the normal form, so conjugations with a are right (cutting them would 
+# not be). To have these terms, give δ one order more
 function factorise(
   a::DAMap;
   canonise::Integer=-1, # 0 = fully linear, 1 = linear w parameters, 2 = fully nonlinear
