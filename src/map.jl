@@ -732,7 +732,7 @@ function ∘(m2::$t, m1::$t)
 end
 
 # When composing a TPS scalar/vector function w a map, use orbital part of map:
-function ∘(m2, m1::$t)
+function ∘(m2::Union{Number,AbstractArray}, m1::$t)
   TI.is_tps(eltype(m2)) isa TI.IsTPS || error("Cannot compose: $(eltype(m2)) is not a TPS type supported by TPSAInterface.jl")
   T = promote_type(eltype(m1.v), eltype(m2))
   T == eltype(m1.v) ? m1xprom = m1.v : m1xprom = T.(m1.v)
@@ -752,7 +752,7 @@ inv(m::$t; do_spin::Bool=true) = (out_m = zero(m); inv!(out_m, m, do_spin=do_spi
 ^(m::$t, n::Integer) = (out_m = zero(m); pow!(out_m, m, n); return out_m)
 
 # Also allow * for simplicity and \ and / 
-*(m2, m1::$t) = ∘(m2, m1)
+*(m2::Union{$t,Number,AbstractArray}, m1::$t) = ∘(m2, m1)
 /(m2::$t, m1::$t) = m2 ∘ inv(m1) 
 \(m2::$t, m1::$t) = inv(m2) ∘ m1
 
