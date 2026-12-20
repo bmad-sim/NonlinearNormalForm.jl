@@ -16,7 +16,7 @@ ndiffs(m::TaylorMap) = length(m.v)
 ndiffs(m::TaylorMap{<:Any,V}) where {V} = length(V)
 ndiffs(F::VectorField) = TI.ndiffs(first(F.v))
 nmonos(m::Union{TaylorMap,VectorField}) = TI.nmonos(first(m.v))
-totalord(m::Union{TaylorMap,VectorField}) = TI.totalord(first(m.v))
+totalorder(m::Union{TaylorMap,VectorField}) = TI.totalorder(first(m.v))
 
 # NNF-specific helpers:
 nvars(m::TaylorMap) = length(m.v0)

@@ -5,7 +5,7 @@ struct NormalForm{A,V,S}
   Σ::S
 end
 =#
-function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=nothing)
+function normal(m::DAMap, order::Integer=totalorder(m); res=nothing, spin_res=nothing)
   nhv = nhvars(m)
   nv = nvars(m)
   np = nparams(m)
@@ -709,7 +709,7 @@ function factorise(
   # canonise >= 1:
 
   # 1) COMPUTE r_cs INCLUDING NONLINEAR PARAMETER DEPENDENCE!
-  to = totalord(a)
+  to = totalorder(a)
   # For nonlinear case we have to exponentiate to ensure symplecticity
   id = one(a)
   lin_canoniser = one(a) # linear part separately to speed up exponent

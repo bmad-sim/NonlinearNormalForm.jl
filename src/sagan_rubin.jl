@@ -75,7 +75,7 @@ function compute_sagan_rubin(a1::DAMap{V0}, ::Val{linear}=Val{false}()) where {V
           a1∘tmp∘a1i
         end for i in 1:div(nhv, 2)
         )
-        to = totalord(a1)
+        to = totalorder(a1)
         gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), to)
         C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, to) for col in 3:4 for row in 1:2) : 0
         Ct = nv > 2 ? SA[C[2,2] -C[1,2]; -C[2,1] C[1,1]] : 0
@@ -107,7 +107,7 @@ function compute_sagan_rubin(a1::DAMap{V0}, ::Val{linear}=Val{false}()) where {V
           a1∘tmp∘a1i
         end for i in 1:div(nhv, 2)
         )
-        to = totalord(a1)
+        to = totalorder(a1)
         gamma_c = TI.cutord(sqrt(TI.divvar(H[1].v[1], 1)), to)
         C = nv > 2 ? StaticArrays.sacollect(SMatrix{2,2,eltype(H[1].v)}, TI.cutord(-TI.divvar(H[1].v[row], col)/gamma_c, to) for col in 3:4 for row in 1:2) : 0
         Ct = nv > 2 ? SA[C[2,2] -C[1,2]; -C[2,1] C[1,1]] : 0
