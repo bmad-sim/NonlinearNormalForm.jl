@@ -1,7 +1,7 @@
 module NonlinearNormalFormGTPSAExt
 import NonlinearNormalForm as NNF
 using NonlinearNormalForm: Quaternion
-using GTPSA: GTPSA, @FastGTPSA, @FastGTPSA!, TPS, Descriptor
+using GTPSA: GTPSA, @FastGTPSA, @FastGTPSA!, TPS
 
 function NNF.mul!(q::Quaternion{<:TPS}, q1::Quaternion{<:TPS}, q2::Quaternion{<:TPS})
   @assert !(q === q1) && !(q === q2) "Aliasing q with q1 or q2 not allowed!"
@@ -53,21 +53,21 @@ NNF.zero(q1::Quaternion{<:TPS}) = return Quaternion(zero(q1.q0), zero(q1.q1), ze
 NNF.one(q1::Quaternion{<:TPS}) = return Quaternion(one(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
 
 
-function show_quat(io, m::Quaternion{<:TPS{T,D}}) where {T,D}
+function show_quat(io, m::Quaternion{<:TPS{D}}) where {D}
   lines_used = 0
   println(io, typeof(m), ":") 
   lines_used += 1
-  desc = first(m).d
+  desc = GTPSA.getdesc(first(m))
   diffdescs = false
   for i in 1:4
-    if !diffdescs && desc != m[i].d
+    if !diffdescs && desc != GTPSA.getdesc(m[i])
       println(io, "WARNING: Atleast one $(eltype(m)) has a different Descriptor!")
       diffdescs = true
       lines_used += 1
     end
   end
   if !diffdescs && D == GTPSA.Dynamic
-    println(io, Descriptor(desc))
+    println(io, desc)
     lines_used += 1
   end
   tpsouts = Any[]
@@ -111,8 +111,7 @@ function show_quat(io, m::Quaternion{<:TPS{T,D}}) where {T,D}
   for (tps,tpsout) in zip(m,tpsouts)
     println(io, repeat('-', max(line_length[1], length(coef_str))))
     if diffdescs
-      println(io, Descriptor(tps.d))
-      #println(io, Descriptor(desc))
+      println(io, GTPSA.getdesc(tps))
     end
     println(io, tpsout)
   end

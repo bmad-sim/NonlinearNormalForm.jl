@@ -8,6 +8,10 @@ field array type promotion, checking if the last plane of a map is coasting.
 # =================================================================================== #
 # Helper functions
 getinit(m::Union{TaylorMap,VectorField}) = TI.getinit(first(m.v))
+# TPSA definition of the elements of `x`, or `nothing` if they are not TPSs
+inferinit(x) = inferinit(TI.is_tps(eltype(x)), x)
+inferinit(::TI.IsTPS, x) = getinit(first(x))
+inferinit(::TI.IsNotTPS, x) = nothing
 ndiffs(m::TaylorMap) = length(m.v)
 ndiffs(m::TaylorMap{<:Any,V}) where {V} = length(V)
 ndiffs(F::VectorField) = TI.ndiffs(first(F.v))
@@ -32,8 +36,8 @@ iscoasting(m::Union{TaylorMap,VectorField}) = !iseven(nvars(m))
 factor_out(t, var::Int) = (out = zero(t); factor_out!(out, t, var))
 
 function factor_out!(out, t, var::Int)
-  TI.is_tps_type(typeof(t)) isa TI.IsTPSType || error("Function only accepts TPS types")
-  TI.is_tps_type(typeof(out)) isa TI.IsTPSType || error("Function only accepts TPS types")
+  TI.is_tps(t) isa TI.IsTPS || error("Function only accepts TPS types")
+  TI.is_tps(out) isa TI.IsTPS || error("Function only accepts TPS types")
   nn = ndiffs(t)
   v = Ref{TI.numtype(t)}()
   tmpmono = zeros(UInt8, nn) 
@@ -52,8 +56,8 @@ end
 factor_in(t, var::Int, n::Int=1) = (out = zero(t); factor_in!(out, t, var, n))
 
 function factor_in!(out, t, var::Int, n::Int=1, )
-  TI.is_tps_type(typeof(t)) isa TI.IsTPSType || error("Function only accepts TPS types")
-  TI.is_tps_type(typeof(out)) isa TI.IsTPSType || error("Function only accepts TPS types")
+  TI.is_tps(t) isa TI.IsTPS || error("Function only accepts TPS types")
+  TI.is_tps(out) isa TI.IsTPS || error("Function only accepts TPS types")
   nn = ndiffs(t)
   v = Ref{TI.numtype(t)}()
   tmpmono = zeros(UInt8, nn) 
@@ -81,8 +85,8 @@ fast_var_slice(t, var::Int, nv::Int; par::Bool=false, all_ords::Bool=false) = (o
 # all_ords means beyond first order variable dependence
 # par removes a variable
 function fast_var_slice!(out, t, var::Int, nv::Int; par::Bool=false, all_ords::Bool=false)
-  TI.is_tps_type(typeof(t)) isa TI.IsTPSType || error("Function only accepts TPS types")
-  TI.is_tps_type(typeof(out)) isa TI.IsTPSType || error("Function only accepts TPS types")
+  TI.is_tps(t) isa TI.IsTPS || error("Function only accepts TPS types")
+  TI.is_tps(out) isa TI.IsTPS || error("Function only accepts TPS types")
   nn = ndiffs(t)
   np = nn-nv
   v = Ref{TI.numtype(t)}()

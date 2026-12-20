@@ -7,8 +7,8 @@ using Test, GTPSA
 include("readfpp.jl")
 
 @testset "Composition and inversion" begin
-    d = Descriptor(1,2,1,2) 
-    x1 = @vars(d)[1]
+    d = Descriptor(1, 2; np=1, po=2, ko=2, to=2) 
+    x1 = vars(d)[1]
     m1 = DAMap(v=[1+2*x1+2*x1^2], v0=[4])
     m2 = DAMap(v=[1+2*x1+2*x1^2], v0=[3])
 

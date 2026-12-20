@@ -1,7 +1,7 @@
 name = "NonlinearNormalForm"
 uuid = "05e19671-dec8-4f15-984f-54eaa6ca64be"
 authors = ["Matt Signorelli"]
-version = "0.5.5"
+version = "0.6.0"
 
 [deps]
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
@@ -21,14 +21,14 @@ NonlinearNormalFormGTPSAExt = "GTPSA"
 
 [compat]
 DelimitedFiles = "1"
-GTPSA = "1.5"
+GTPSA = "2"
 LinearAlgebra = "1.10"
 Printf = "1.10"
 Reexport = "1"
 ReferenceFrameRotations = "3"
 SkewLinearAlgebra = "1"
 StaticArrays = "1"
-TPSAInterface = "0.3.1"
+TPSAInterface = "0.4"
 julia = "1.10"
 
 [extras]

@@ -14,7 +14,7 @@ end
 
 function mul!(q::Quaternion, q1::Quaternion, q2::Quaternion)
   @assert !(q === q1) && !(q === q2) "Aliasing q with q1 or q2 not allowed!"
-  all(qi->TI.IsTPSType(eltype(qi)) isa TI.IsTPSType) || error("mul! only works on TPS types supported by TPSAInterface.jl!")
+  TI.is_tps(eltype(q)) isa TI.IsTPS || error("mul! only works on TPS types supported by TPSAInterface.jl!")
   TI.copy_tps!(q.q0, q1.q0 * q2.q0 - q1.q1 * q2.q1 - q1.q2 * q2.q2 - q1.q3 * q2.q3)
   TI.copy_tps!(q.q1, q1.q0 * q2.q1 + q1.q1 * q2.q0 + q1.q2 * q2.q3 - q1.q3 * q2.q2)
   TI.copy_tps!(q.q2, q1.q0 * q2.q2 - q1.q1 * q2.q3 + q1.q2 * q2.q0 + q1.q3 * q2.q1)
@@ -24,7 +24,7 @@ end
 
 function inv!(q::Quaternion, q1::Quaternion)
   @assert !(q === q1) "Aliasing q with q1 not allowed!"
-  all(qi->TI.IsTPSType(eltype(qi)) isa TI.IsTPSType) || error("inv! only works on TPS types supported by TPSAInterface.jl!")
+  TI.is_tps(eltype(q)) isa TI.IsTPS || error("inv! only works on TPS types supported by TPSAInterface.jl!")
   TI.copy_tps!(q.q0, q1.q0 * q1.q0 + q1.q1 * q1.q1 + q1.q2 * q1.q2 + q1.q3 * q1.q3)
   TI.copy_tps!(q.q1, -q1.q1/q.q0)
   TI.copy_tps!(q.q2, -q1.q2/q.q0)
