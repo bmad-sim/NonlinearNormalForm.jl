@@ -93,13 +93,18 @@ end
     @test all(iszero, z) && isone(o.q0) && all(iszero, (o.q1, o.q2, o.q3))
     # show: the components as the TPSA package shows a vector of TPSs
     head = string(typeof(q1), " (q0, q1, q2, q3):\n")
-    @test sprint(show, MIME"text/plain"(), q1) == head*sprint(show, MIME"text/plain"(), collect(q1))
+    @test sprint(show, MIME"text/plain"(), q1) == head*chomp(sprint(show, MIME"text/plain"(), collect(q1)))
     @test sprint(show, q1) == head*sprint(show, collect(q1))
     # show of a map: its fields as the TPSA package shows them
     mc = DAMap(v=[x[1] + x[2]^2, x[2], x[3] + x[4]*x[1]], nv=3, np=2, s=[1.0 0 0; 0 2 0; 0 0 0])
     plain(a) = sprint(show, MIME"text/plain"(), a)
     @test all(f->occursin(plain(f), plain(m)), (m.v0, m.v, m.q)) && !occursin("coasting", plain(m))
     @test all(f->occursin(plain(f), plain(mc)), (mc.v0, mc.v, mc.s)) && occursin("differential 4", plain(mc))
+    # in a limited display (the REPL): at most its height - 3 lines, as Base's arrays; all if it fits
+    shown(a, r) = sprint(show, MIME"text/plain"(), a; context=IOContext(devnull, :limit=>true, :displaysize=>(r, 100)))
+    for a in (m, mc, q1)
+      @test all(r->count('\n', shown(a, r)) + 1 <= r - 3, 10:60) && shown(a, 200) == plain(a)
+    end
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
