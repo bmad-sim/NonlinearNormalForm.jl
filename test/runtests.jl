@@ -447,8 +447,8 @@ end
     # Coupled nonlinear symplectic map, then a different damping of each coordinate. The parameter k 
     # is a variable of the TPSA, or a number
     function damped(z, k)
-      rot = DAMap(v=[cospi(2*0.23)*z[1]+sinpi(2*0.23)*z[2], cospi(2*0.23)*z[2]-sinpi(2*0.23)*z[1],
-                     cospi(2*0.31)*z[3]+sinpi(2*0.31)*z[4], cospi(2*0.31)*z[4]-sinpi(2*0.31)*z[3]], nv=4)
+      rot = DAMap(v=[cospi(2*0.29)*z[1]+sinpi(2*0.29)*z[2], cospi(2*0.29)*z[2]-sinpi(2*0.29)*z[1],
+                     cospi(2*0.37)*z[3]+sinpi(2*0.37)*z[4], cospi(2*0.37)*z[4]-sinpi(2*0.37)*z[3]], nv=4)
       H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.05*z[1]*z[3]*(1+k) + 0.1*k*z[1]^2 + 0.2*k*z[3]^2 + 0.03*z[2]*z[3] + 0.1*z[1]^4
       kick = exp(VectorField(v=[TI.deriv(H, 2), -TI.deriv(H, 1), TI.deriv(H, 4), -TI.deriv(H, 3)]), rot)
       return DAMap(v=[(0.98-0.01*k)*z[1], 0.95*z[2]+0.01*z[2]*z[1]^2, (0.97+0.02*k)*z[3], 0.96*z[4]], nv=4) ∘ kick
@@ -610,7 +610,7 @@ end
       H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.05*z[1]*z[3]*(1+k) + 0.1*(k+δ)*z[1]^2 + 0.2*(k-δ)*z[3]^2 + 0.03*z[2]*z[3] +
           0.1*z[1]^4 + 0.04*z[1]^3*δ + dispersion*(0.1*z[1]*δ + 0.05*z[3]*δ^2 + 0.02*z[1]*δ*k)
       m = exp(VectorField(v=[-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]), 
-              DAMap(v=[rot(0.23, z[1], z[2])..., rot(0.31, z[3], z[4])...], nv=4))
+              DAMap(v=[rot(0.29, z[1], z[2])..., rot(0.37, z[3], z[4])...], nv=4))
       q = [1, 0.1+0.2*z[1]+0.1*δ, 0.2+0.3*z[3]+0.1*k+0.1*z[1]^2, 0.5+0.1*z[2]]
       return DAMap(v=m.v[1:4], q=q./sqrt(sum(q.^2)), nv=4)
     end

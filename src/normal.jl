@@ -746,8 +746,12 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
 plane) get the phases of `r` in turns (phase/2π) and the logarithms of its dilations added: numbers
 for `canonise = 0`, functions of the parameters for `1`, and also of the amplitudes for `2`.
 `spin_phase` (a TPS, or a vector of one number) gets the phase ν of the spin part of `r` added,
-the quaternion (cos(πν), 0, -sin(πν), 0), as the phases. Factorising `m ∘ a` (the map over one
-turn) gives the tunes, the damping decrements and the spin tune.
+the quaternion (cos(πν), 0, -sin(πν), 0), as the phases. All these TPSs are in the PHASOR
+variables, not in the variables of `a`: variables 2i-1 and 2i are ζ₂ᵢ₋₁ = (Xᵢ + iPᵢ)/√2 and
+ζ₂ᵢ = (Xᵢ - iPᵢ)/√2 of the normalised coordinates Xᵢ, Pᵢ (see `c_map`), and the TPSs depend on
+them only through the amplitudes Jᵢ = ζ₂ᵢ₋₁ζ₂ᵢ = (Xᵢ² + Pᵢ²)/2: the coefficient of the monomial
+with the exponents (k₁, k₁, k₂, k₂, ...) is that of J₁^k₁ J₂^k₂ ⋯. Factorising `m ∘ a` (the map
+over one turn) gives the tunes, the damping decrements and the spin tune.
 
 Steps for `canonise >= 1`:
 1. `r_cs`: the rotation of each plane by the phase φᵢ(parameters) of the linear part of `a`, as the
