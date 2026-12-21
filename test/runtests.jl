@@ -102,6 +102,167 @@ end
     @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
+@testset "Self-consistency of normal and factorise" begin
+  # A rotation (tunes 0.29, 0.37, away from resonances up to order 7) and a nonlinear kick with
+  # parameters δ, k and dispersion, also with a coasting plane (t, conjugate to δ), spin or damping
+  function testmap(d, nv; spin=false, damping=false)
+    z = [TI.mono(d, i) for i in 1:TI.ndiffs(d)]
+    x, px, y, py = z[1:4]
+    δ, k = TI.ndiffs(d) > nv ? z[nv+1:nv+2] : (0, 0)
+    r(q, a, b) = (cospi(2q)*a + sinpi(2q)*b, cospi(2q)*b - sinpi(2q)*a)
+    rot = [r(0.29, x, px)..., r(0.37, y, py)...]
+    H = 0.1*x^3 - 0.2*x*y^2 + 0.05*x*y*(1+k) + 0.1*(k+δ)*x^2 + 0.2*(k-δ)*y^2 + 0.03*px*y + 0.1*x^4 +
+        0.04*x^3*δ + 0.1*x*δ + 0.05*y*δ^2 + 0.02*x*δ*k
+    F = [-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]
+    if nv == 5
+      push!(rot, z[5] + 0.1*δ + 0.05*δ^2)
+      push!(F, -TI.deriv(H, 6))
+    end
+    m = exp(VectorField(v=F), DAMap(v=rot, nv=nv))
+    if damping
+      m = DAMap(v=[(0.98-0.01*k)*x, 0.95*px+0.01*px*x^2, (0.97+0.02*k)*y, 0.96*py], nv=4) ∘ m
+    end
+    spin || return m
+    n = (0.1+0.2*x+0.1*δ, 0.2+0.3*y+0.1*k+0.1*x^2, 0.5+0.1*px)
+    s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
+    return DAMap(v=m.v[1:nv], q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
+  end
+  # A map that commutes with the normal form: the exponential of the vector field of H(J, k, δ) in
+  # the normalised coordinates, H depends on nothing (0), the parameters (1), also the amplitudes (2)
+  function commuting(m, dependence)
+    nv = NNF.nvars(m)
+    init = TI.getinit(m)
+    z = [TI.mono(init, i) for i in 1:TI.ndiffs(init)]
+    δ, k = TI.ndiffs(init) > nv ? z[nv+1:nv+2] : (0, 0)
+    J1, J2 = (z[1]^2 + z[2]^2)/2, (z[3]^2 + z[4]^2)/2
+    H = (0.3 + (dependence > 0)*(0.2*δ - 0.1*k + 0.3*δ^2))*J1 + (-0.2 + (dependence > 0)*0.1*δ*k)*J2 +
+        (dependence > 1)*(0.5*J1^2 - 0.4*J1*J2*(1+δ) + 0.3*J2^3)
+    F = [-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]
+    nv == 5 && push!(F, -TI.deriv(H, 6))
+    C = exp(VectorField(v=F), DAMap(v=z[1:nv], nv=nv))
+    return isnothing(m.q) ? C : DAMap(v=C.v[1:nv], q=[one(z[1]), zero(z[1]), zero(z[1]), zero(z[1])], nv=nv)
+  end
+  # The sum of the absolute values of the coefficients of the monomials for which bad(mono) is true
+  offending(t, bad) = (s = 0.0; TI.foreach_term((mono, v) -> bad(Int.(mono)) && (s += abs(v)), t); s)
+  # In phasors, the normal form R and the maps r that commute with it have in the component j only
+  # zⱼ f(J, parameters) (rotations and dilations), for a coasting beam t + f(J, parameters) in t
+  function shape(R, nv, nhv)
+    s = sum(j -> offending(R.v[j], o -> !NNF.is_tune_shift(j, o, nhv) || (nv > nhv && o[nv] != 0)), 1:nhv)
+    if nv > nhv
+      s += offending(R.v[nv], o -> o[nv] == 1 && sum(o) == 1 ? false : !NNF.is_tune_shift(nv, o, nhv, true) || o[nv] != 0)
+      s += abs(TI.geti(R.v[nv], nv) - 1)
+    end
+    return s
+  end
+  # Only rotations: zⱼ' z̄ⱼ' = zⱼ z̄ⱼ
+  zi(t, i) = TI.mono(TI.getinit(t), i)
+  rotation(R, nhv) = sum(i -> TI.norm_tps(R.v[2*i-1]*R.v[2*i] - zi(R.v[1], 2*i-1)*zi(R.v[1], 2*i)), 1:div(nhv, 2))
+  # The spin of R: a rotation around y by an angle that depends on J and the parameters
+  ampl(t, nhv) = offending(t, o -> !NNF.is_tune_shift(1, o, nhv, true))
+  spinshape(R, nhv) = TI.norm_tps(R.q.q1) + TI.norm_tps(R.q.q3) + ampl(R.q.q0, nhv) + ampl(R.q.q2, nhv)
+  # Canonical: the Poisson brackets of the components
+  symp(m) = norm(TI.norm_tps.(NNF.checksymp(m)))
+  function dif(m1, m2)
+    d = norm(TI.norm_tps.(m1.v .- m2.v))
+    isnothing(m1.q) || (d += sum(i -> TI.norm_tps(m1.q[i] - m2.q[i]), 1:4))
+    return d
+  end
+  # The factors: a0 the identity in the variables (for a coasting beam with terms linear in x, px,
+  # y, py in t), a1 linear in the variables (t: up to quadratic), a2 the identity to first order
+  hord(o, nhv) = sum(o[1:nhv])
+  function factors(f, nv, nhv)
+    s = 0.0
+    for j in 1:nv
+      coast = j > nhv
+      s += offending(f.a0.v[j] - zi(f.a0.v[j], j), o -> hord(o, nhv) > coast || o[nv]*(nv-nhv) > 0)
+      s += offending(f.a1.v[j] - coast*zi(f.a1.v[j], j), o -> coast ? hord(o, nhv) > 2 || o[nv] > 0 || sum(o) == 0 :
+                                                                     hord(o, nhv) != 1 || o[nv]*(nv-nhv) > 0)
+      s += offending(f.a2.v[j] - zi(f.a2.v[j], j), o -> sum(o[1:nv]) <= 1)
+    end
+    return s
+  end
+
+  d = Descriptor(4, 5; np=2, po=5, ko=5, to=5)
+  dc = Descriptor(5, 5; np=2, po=5, ko=5, to=5)
+  for (name, m) in (("4D", testmap(d, 4)), ("4D spin", testmap(d, 4; spin=true)), ("coasting", testmap(dc, 5)),
+                    ("coasting spin", testmap(dc, 5; spin=true)), ("order 7, no parameters", testmap(Descriptor(4, 7), 4)),
+                    ("damping", testmap(d, 4; damping=true)))
+    nv, nhv = NNF.nvars(m), NNF.nhvars(m)
+    damping = name == "damping"
+    spin = !isnothing(m.q)
+    tol = spin ? 1e-9 : 1e-10 # (the coefficients of the quaternions reach 4e3 here)
+    a = normal(m)
+    c = c_map(m)
+    R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
+    # control: a normalising map one order too low
+    al = normal(m, TI.totalord(m) - 1)
+    Rl = inv(c) ∘ inv(al) ∘ m ∘ al ∘ c
+    @test shape(R, nv, nhv) < tol
+    @test shape(Rl, nv, nhv) > 1
+    @test !spin || spinshape(R, nhv) < tol
+    @test !spin || spinshape(Rl, nhv) > 1e-2
+    # without damping only rotations, and a is canonical; with damping neither (control)
+    @test (rotation(R, nhv) < tol) == !damping
+    @test (symp(a) < tol) == !damping
+    @test symp(m) < tol || damping
+
+    for canonise in -1:2
+      f = factorise(a; canonise=canonise, damping=damping)
+      @test dif(f.a ∘ f.r, a) < tol
+      @test dif((spin ? f.as ∘ f.a0 : f.a0) ∘ f.a1 ∘ f.a2, f.a) < tol
+      @test factors(f, nv, nhv) < tol
+      @test factors((; a0=f.a, a1=f.a, a2=f.a), nv, nhv) > 1 # (control)
+      # r commutes with the normal form, and the canonised a normalises
+      @test shape(inv(c) ∘ f.r ∘ c, nv, nhv) < tol
+      Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
+      @test shape(Ra, nv, nhv) < tol
+      @test !spin || spinshape(Ra, nhv) < tol
+      damping && continue # (the canonisation with damping: testsets below)
+      @test rotation(inv(c) ∘ f.r ∘ c, nhv) < tol
+      @test all(t -> symp(t) < tol, (f.a, f.a0, f.a1, f.a2, f.r))
+      # the canonised a is the same for any normalising map a ∘ C, C of the freedom that canonise
+      # removes (without parameters, 1 is 0), and not for others (control)
+      for dependence in 0:2
+        canonise >= 0 || break
+        err = dif(factorise(a ∘ commuting(m, dependence); canonise=canonise).a, f.a)
+        same = dependence <= canonise || dependence == 1 && NNF.nparams(m) == 0
+        @test same ? err < tol : err > 1
+      end
+    end
+
+    damping && continue
+    # One turn: m ∘ a = a ∘ R, the same canonised a, the phases are those of R (TPSs in the phasors).
+    # The spin rotation of R (around y, by an angle that depends on J) is not canonised: it stays
+    f = factorise(a; canonise=2)
+    phase1, phase2 = ([zero(m.v[1]) for _ in 1:div(nhv, 2)+nv-nhv] for _ in 1:2) # (and the slip)
+    f1 = factorise(m ∘ f.a; canonise=2, phase=phase2)
+    factorise(m ∘ f.a; canonise=1, phase=phase1)
+    if spin
+      Rq = (inv(f.a) ∘ m ∘ f.a).q
+      @test dif(f1.a, f.a ∘ DAMap(v=[zi(m.v[1], i) for i in 1:nv], q=[Rq[i] for i in 1:4], nv=nv)) < tol
+      @test dif(f1.a, f.a) > 1 # (control)
+    else
+      @test dif(f1.a, f.a) < tol
+    end
+    Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
+    for i in 1:div(nhv, 2)
+      angle_R = angle(TI.divdiff(Ra.v[2*i-1], 2*i-1))/(2*pi)
+      dphase = TI.cutdiff(complex(phase2[i]) + angle_R, 2*i-1)
+      @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dphase - TI.scalar(dphase)) < tol
+      # canonise = 1: the phase at J = 0
+      @test TI.norm_tps(phase1[i] - TI.par(phase2[i], zeros(Int, nv))) < tol
+      @test TI.norm_tps(TI.cutdiff(complex(phase1[i]) + angle_R, 2*i-1) - TI.scalar(dphase)) > 1e-2 # (control)
+    end
+    mu = log.(filter(x->imag(x) > 0, NNF.mat_eigen(NNF.jacobian(m, NNF.HVARS)).values))
+    @test sort(cospi.(2 .* TI.scalar.(phase2[1:div(nhv, 2)]))) ≈ sort(cos.(imag.(mu)))
+    if nv > nhv
+      @test TI.norm_tps(complex(phase2[end]) - (Ra.v[nv] - zi(Ra.v[nv], nv))) < tol
+      @test TI.norm_tps(phase1[end] - TI.par(phase2[end], zeros(Int, nv))) < tol
+    end
+  end
+end
+
 @testset "Canonisation with damping" begin
     d = Descriptor(4, 4; np=1, po=4, ko=4, to=4)
     z = [TI.mono(d, i) for i in 1:5]
