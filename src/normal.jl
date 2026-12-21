@@ -338,12 +338,13 @@ end
 # to get dbeta/ddelta, first go to fully nonlinear parameter dependent fixed point
 # then calculate lattice functions. Lattice functions will be TPSA and then you
 # can extract dbeta/ddelta
-function _factorise(a)
+# (without the spin part as for Val(false))
+function _factorise(a, ::Val{AS}=Val{true}()) where {AS}
   nv = nvars(a)
   nhv = nhvars(a)
   coast = iscoasting(a)
 
-  if !isnothing(a.q)
+  if AS && !isnothing(a.q)
     as = _as(a)
   end
 
@@ -405,7 +406,7 @@ function _factorise(a)
     setquat!(a2.q, q=I)
   end
 
-  if !isnothing(a.q)
+  if AS && !isnothing(a.q)
     return (; as=as, a0=a0, a1=a1, a2=a2)
   else
     return (; a0=a0, a1=a1, a2=a2)
@@ -643,16 +644,15 @@ function _canonise_spin(a, canonise, spin_phase)
     # logarithm: Newton passes with the derivative D₀ with respect to K at 0, each right to one more
     # order. With the spin part (q₀, v) at 0 (q₂ = 0 now): D₀ = α cot(α), α = atan(|v|, q₀)
     c = c_map(a)
-    s = one(c) # the spin part of a ∘ g in phasors (identity in the orbit)
-    setquat!(s.q, q=((a ∘ g) ∘ c).q)
-    q0 = real(TI.scalar(s.q.q0))
-    v = sqrt(real(TI.scalar(s.q.q1))^2 + real(TI.scalar(s.q.q3))^2)
+    q = ((a ∘ g) ∘ c).q # the spin part of a ∘ g in phasors
+    q0 = real(TI.scalar(q.q0))
+    v = sqrt(real(TI.scalar(q.q1))^2 + real(TI.scalar(q.q3))^2)
     D0 = v == 0 ? 1.0 : atan(v, q0)*q0/v
-    Kp = zero(s.q.q0)
+    Kp = zero(q.q0)
     dK = zero(Kp)
     ords = similar(a.v, Int)
     for _ in 1:totalord(a)
-      Y = log(s).q.q2
+      Y = q.q2*_log_factor(q)
       TI.clear!(dK)
       TI.foreach_term(Y) do mono, val
         ords .= mono
@@ -662,7 +662,7 @@ function _canonise_spin(a, canonise, spin_phase)
       end
       TI.add!(Kp, Kp, dK)
       # (rotations around y commute)
-      setquat!(s.q, q=s.q*Quaternion(cos(dK), zero(dK), -sin(dK), zero(dK)))
+      q = q*Quaternion(cos(dK), zero(dK), -sin(dK), zero(dK))
     end
     K = K + real(Kp ∘ ci_map(a))
     setquat!(g.q, q=[cos(K), 0, -sin(K), 0])
@@ -672,6 +672,34 @@ function _canonise_spin(a, canonise, spin_phase)
   return a ∘ g, g
 end
 _add_spin_phase!(p::AbstractVector, x) = (p[1] += x; p)
+# The factor h of the logarithm (0, h*v) of the unit quaternion q = (c, v) of TPSs: h = atan(|v|, c)/|v|,
+# without the square root of |v|² (which fails for |v| -> 0 on the orbit, n0 along ŷ). Each halving
+# q^(1/2) = (1 + q)/|1 + q| halves the angle (log q = 2 log q^(1/2)); then the series of atan(√t)/√t in
+# t = |v|²/c², the square of the tangent of the halved angle
+function _log_factor(q)
+  c = q.q0
+  s = q.q1^2 + q.q2^2 + q.q3^2
+  f = one(c)
+  t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  for _ in 1:60 # (an angle near 2π, c -> -1, needs many)
+    0 <= t0 < 0.01 && break
+    nrm = sqrt((1 + c)^2 + s)
+    f = f*2/nrm
+    c = (1 + c)/nrm
+    s = s/nrm^2
+    t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  end
+  0 <= t0 < 0.01 || error("The logarithm of the quaternion is not defined (angle 2π)")
+  t = s/c^2
+  term = one(t)
+  h = one(t)
+  for j in 1:1000
+    term = -term*t
+    TI.add!(h, h, term/(2*j+1))
+    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return f*h/c
+  end
+  error("No convergence of the logarithm of the quaternion")
+end
 _add_spin_phase!(p, x) = TI.add!(p, p, x)
 
 # Returns the rotation map to put a in Courant Snyder form 
@@ -938,20 +966,18 @@ function factorise(
 
   r_cs = lin_canoniser ∘ exp(canoniserf, id)
   a_cs = a ∘ r_cs
-  fac = _factorise(a_cs)
-
   if canonise == 1
     r = CR ? inv(r_cs) : nothing
     if spin
       a_cs, g = _canonise_spin(a_cs, canonise, spin_phase)
-      fac = merge(fac, (; as=_as(a_cs)))
       CR && (r = inv(g) ∘ r)
     end
-    fac = merge(fac, (; a=a_cs))
+    fac = merge(_factorise(a_cs), (; a=a_cs))
     return CR ? merge(fac, (; r=r)) : fac
   elseif canonise != 2
     error("`canonise` keyword argument to `factorise` must be an integer between -1 and 2")
   end
+  fac = _factorise(a_cs, Val{false}()) # (as of the canonised a: step 4)
 
   # 2) canonise = 2: the nonlinear factors that commute with the normal form (step 2)
   # Go into phasor basis:
@@ -1012,7 +1038,7 @@ function factorise(
   a_c = a_cs ∘ inv(r_nonl)
   if spin
     a_c, g = _canonise_spin(a_c, canonise, spin_phase)
-    fac = merge(fac, (; as=_as(a_c)))
+    fac = merge((; as=_as(a_c)), fac) # (first, as from _factorise)
     CR && (r = inv(g) ∘ r)
   end
   fac = merge(fac, (; a=a_c))
