@@ -81,6 +81,27 @@ end
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
 end
 
+@testset "Operators: * scales, ∘ composes" begin
+    d = Descriptor(2, 3; np=1, po=1)
+    z = [TI.mono(d, i) for i in 1:3]
+    m = DAMap(v=[z[1] + z[2]^2 + z[3]*z[1], z[2] + 0.5*z[1]^2], nv=2, v0=[0.1, 0.2])
+    n = DAMap(v=[z[1] - 0.3*z[2]^2, z[2] + z[1]*z[2]], nv=2)
+    same(a, b) = all(TI.norm_tps.(a[1:2] .- b[1:2]) .< 1e-15)  # (the variables, not the parameter)
+    for s in (2, -1.5, 1 + 2im, z[1], complex(z[2]))
+      @test same((s*m).v, s .* m.v) && same((m*s).v, m.v .* s) && (s*m).v0 == m.v0
+    end
+    @test same((-m).v, -m.v) && same((m/2).v, m.v ./ 2)
+    @test same(((2I)*m).v, 2 .* m.v) && same((m*(2I)).v, 2 .* m.v) && same((m/(2I)).v, m.v ./ 2) && same(((2I)\m).v, m.v ./ 2)
+    @test same((m ∘ I).v, m.v) && same((I ∘ m).v, m.v)
+    # composition only with ∘ (also of a TPS with a map), powers and inverse are those of ∘
+    @test TI.norm_tps((z[1] + z[2]^2) ∘ m - (m.v[1] + m.v[2]^2)) < 1e-15
+    @test same((m^2).v, (m ∘ m).v) && same((n^-1 ∘ n).v, one(n).v)
+    @test_throws MethodError m*n
+    @test_throws MethodError m/n
+    @test_throws MethodError m\n
+    @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
+end
+
 @testset "Canonisation with damping" begin
     d = Descriptor(4, 4; np=1, po=4, ko=4, to=4)
     z = [TI.mono(d, i) for i in 1:5]
@@ -336,7 +357,7 @@ end
     r_fpp = read_fpp_map("radiation/R.map",spin=false)
     c = c_map(m)
     a = normal(m)
-    @test norm(inv(c)*inv(a)*m*a*c - r_fpp) < 1e-9
+    @test norm(inv(c) ∘ inv(a) ∘ m ∘ a ∘ c - r_fpp) < 1e-9
     Σ = equilibrium_moments(m,a)
     @test norm(Σ - Σ_fpp) < tol
 
@@ -376,7 +397,7 @@ end
     r_fpp = read_fpp_map("spin1/R.map")
     c = c_map(m)
     a = normal(m,res=[0; 1], spin_res=[-1])
-    @test norm(TI.norm_tps.((inv(c)*inv(a)*m*a*c).v .- r_fpp.v)) < 4e-9
+    @test norm(TI.norm_tps.((inv(c) ∘ inv(a) ∘ m ∘ a ∘ c).v .- r_fpp.v)) < 4e-9
 
     R_rot = jacobian(a, NonlinearNormalForm.HVARS)\jacobian(a_fpp, NonlinearNormalForm.HVARS)    
     r_rot = one(a_fpp)
@@ -404,7 +425,7 @@ end
     m = read_fpp_map("adst/test.map",coast=true)
     a = normal(m)
     c = c_map(a)
-    r = inv(c)*inv(a)*m*a*c
+    r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
     adst = -atan(real(r.q.q2), real(r.q.q0))/pi
     include("adst/adst.jl")
     @test TI.norm_tps(adst-adst_fpp) < 1e-9

@@ -926,7 +926,7 @@ end
 function calc_Hr(m, n, res)
   a = n.a
   c = c_map(m)
-  R = inv(c)*inv(a)*m*a*c
+  R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
   
   # This could be old ----------------- 
   # Now we want to refactorise the map as
