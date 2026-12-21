@@ -64,6 +64,17 @@ end
 zero(q1::Quaternion{<:TI.AbstractTPS}) = Quaternion(zero(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
 one(q1::Quaternion{<:TI.AbstractTPS}) = Quaternion(one(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
 
+# Its components q0, q1, q2, q3 as the TPSA package shows a vector of TPSs
+function show(io::IO, q::Quaternion{<:TI.AbstractTPS})
+  println(io, typeof(q), " (q0, q1, q2, q3):")
+  show(io, collect(q))
+end
+
+function show(io::IO, mime::MIME"text/plain", q::Quaternion{<:TI.AbstractTPS})
+  println(io, typeof(q), " (q0, q1, q2, q3):")
+  show(io, mime, collect(q))
+end
+
 # TO-DO: Optimize
 function exp(q1::Quaternion)
   nmax = 100
