@@ -123,12 +123,14 @@ end
       m = DAMap(v=[(0.98-0.01*k)*x, 0.95*px+0.01*px*x^2, (0.97+0.02*k)*y, 0.96*py], nv=4) ∘ m
     end
     spin || return m
-    n = (0.1+0.2*x+0.1*δ, 0.2+0.3*y+0.1*k+0.1*x^2, 0.5+0.1*px)
+    # (spin tune 0.275, 0.015 away from the spin-orbit resonances up to order 6)
+    n = (0.21+0.2*x+0.1*δ, 0.43+0.3*y+0.1*k+0.1*x^2, 1.07+0.1*px)
     s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
     return DAMap(v=m.v[1:nv], q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
   end
   # A map that commutes with the normal form: the exponential of the vector field of H(J, k, δ) in
-  # the normalised coordinates, H depends on nothing (0), the parameters (1), also the amplitudes (2)
+  # the normalised coordinates, with spin and a rotation of the spin around y by φ(J, k, δ); H and φ
+  # depend on nothing (0), the parameters (1), also the amplitudes (2)
   function commuting(m, dependence)
     nv = NNF.nvars(m)
     init = TI.getinit(m)
@@ -140,7 +142,20 @@ end
     F = [-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]
     nv == 5 && push!(F, -TI.deriv(H, 6))
     C = exp(VectorField(v=F), DAMap(v=z[1:nv], nv=nv))
-    return isnothing(m.q) ? C : DAMap(v=C.v[1:nv], q=[one(z[1]), zero(z[1]), zero(z[1]), zero(z[1])], nv=nv)
+    isnothing(m.q) && return C
+    φ = 0.3 + 0*J1 + (dependence > 0)*(0.2*δ - 0.3*k*δ) + (dependence > 1)*(0.4*J1 - 0.3*J2*(1+δ) + 0.5*J1*J2)
+    return DAMap(v=C.v[1:nv], q=[cos(φ), zero(φ), sin(φ), zero(φ)], nv=nv)
+  end
+  # The canonical spin part: on the orbit (the variables at 0) q₂ = 0, for the parameters at 0
+  # (canonise = 0) or all (1); for 2 the y component of the logarithm of the spin part in phasors
+  # has no terms of J and the parameters. The coefficients of the terms that are not so
+  function spinterms(a, canonise, nv, nhv)
+    canonise == 0 && return abs(TI.scalar(a.q.q2))
+    canonise == 1 && return offending(a.q.q2, o -> all(==(0), o[1:nv]))
+    c = c_map(a)
+    s = one(c)
+    NNF.setquat!(s.q, q=(a ∘ c).q)
+    return offending(log(s).q.q2, o -> NNF.is_tune_shift(1, o, nhv, true) && (nv == nhv || o[nv] == 0))
   end
   # The sum of the absolute values of the coefficients of the monomials for which bad(mono) is true
   offending(t, bad) = (s = 0.0; TI.foreach_term((mono, v) -> bad(Int.(mono)) && (s += abs(v)), t); s)
@@ -186,11 +201,11 @@ end
   dc = Descriptor(5, 5; np=2, po=5, ko=5, to=5)
   for (name, m) in (("4D", testmap(d, 4)), ("4D spin", testmap(d, 4; spin=true)), ("coasting", testmap(dc, 5)),
                     ("coasting spin", testmap(dc, 5; spin=true)), ("order 7, no parameters", testmap(Descriptor(4, 7), 4)),
-                    ("damping", testmap(d, 4; damping=true)))
+                    ("damping", testmap(d, 4; damping=true)), ("damping spin", testmap(d, 4; damping=true, spin=true)))
     nv, nhv = NNF.nvars(m), NNF.nhvars(m)
-    damping = name == "damping"
+    damping = startswith(name, "damping")
     spin = !isnothing(m.q)
-    tol = spin ? 1e-9 : 1e-10 # (the coefficients of the quaternions reach 4e3 here)
+    tol = 1e-10
     a = normal(m)
     c = c_map(m)
     R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
@@ -217,6 +232,10 @@ end
       Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
       @test shape(Ra, nv, nhv) < tol
       @test !spin || spinshape(Ra, nhv) < tol
+      if spin && canonise >= 0
+        @test spinterms(f.a, canonise, nv, nhv) < tol
+        @test spinterms(f.a ∘ commuting(m, canonise), canonise, nv, nhv) > 1e-2 # (control)
+      end
       damping && continue # (the canonisation with damping: testsets below)
       @test rotation(inv(c) ∘ f.r ∘ c, nhv) < tol
       @test all(t -> symp(t) < tol, (f.a, f.a0, f.a1, f.a2, f.r))
@@ -231,20 +250,38 @@ end
     end
 
     damping && continue
-    # One turn: m ∘ a = a ∘ R, the same canonised a, the phases are those of R (TPSs in the phasors).
-    # The spin rotation of R (around y, by an angle that depends on J) is not canonised: it stays
+    # One turn: m ∘ a = a ∘ R, the same canonised a, the phases are those of R (TPSs in the phasors),
+    # the spin phase the spin tune ν of R, R.q = (cos(πν), 0, -sin(πν), 0)
     f = factorise(a; canonise=2)
     phase1, phase2 = ([zero(m.v[1]) for _ in 1:div(nhv, 2)+nv-nhv] for _ in 1:2) # (and the slip)
-    f1 = factorise(m ∘ f.a; canonise=2, phase=phase2)
-    factorise(m ∘ f.a; canonise=1, phase=phase1)
-    if spin
-      Rq = (inv(f.a) ∘ m ∘ f.a).q
-      @test dif(f1.a, f.a ∘ DAMap(v=[zi(m.v[1], i) for i in 1:nv], q=[Rq[i] for i in 1:4], nv=nv)) < tol
-      @test dif(f1.a, f.a) > 1 # (control)
-    else
-      @test dif(f1.a, f.a) < tol
-    end
+    sphase0, sphase1, sphase2 = [0.0], zero(m.v[1]), zero(m.v[1])
+    f1 = factorise(m ∘ f.a; canonise=2, phase=phase2, spin_phase=spin ? sphase2 : nothing)
+    factorise(m ∘ f.a; canonise=1, phase=phase1, spin_phase=spin ? sphase1 : nothing)
+    @test dif(f1.a, f.a) < tol
     Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
+    if spin
+      nu_R = -atan(Ra.q.q2/Ra.q.q0)/pi
+      dnu = complex(sphase2) - nu_R
+      @test abs(rem(real(TI.scalar(dnu)), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dnu - TI.scalar(dnu)) < tol
+      @test TI.norm_tps(sphase1 - TI.par(sphase2, zeros(Int, nv))) < tol
+      @test TI.norm_tps(complex(sphase1) - nu_R - TI.scalar(dnu)) > 1e-2 # (control)
+      factorise(m ∘ f.a; canonise=0, spin_phase=sphase0)
+      @test abs(sphase0[1] - TI.scalar(sphase2)) < tol
+      # n is the conjugation of ŷ with the spin part as, here in the coordinates relative to the
+      # orbit, as SciBmad computes it from a (and not in the coordinates of as: control)
+      a0 = NNF.factorise_a0(f.a)
+      a_isf = inv(a0) ∘ f.a
+      yhat = one(f.a)
+      NNF.setquat!(yhat.q, q=[0, 0, 1, 0])
+      n = (a_isf ∘ yhat ∘ inv(a_isf)).q
+      o = zero(f.as.q.q0)
+      n_as = f.as.q*Quaternion(o, o, o+1, o)*inv(f.as.q)
+      @test sum(i -> TI.norm_tps(n[i] - n_as[i] ∘ a0), 2:4) < tol
+      @test sum(i -> TI.norm_tps(n[i] - n_as[i]), 2:4) > 1e-2
+    else
+      @test_throws ErrorException factorise(a; canonise=1, spin_phase=zero(m.v[1]))
+    end
     for i in 1:div(nhv, 2)
       angle_R = angle(TI.divdiff(Ra.v[2*i-1], 2*i-1))/(2*pi)
       dphase = TI.cutdiff(complex(phase2[i]) + angle_R, 2*i-1)
@@ -260,6 +297,97 @@ end
       @test TI.norm_tps(complex(phase2[end]) - (Ra.v[nv] - zi(Ra.v[nv], nv))) < tol
       @test TI.norm_tps(phase1[end] - TI.par(phase2[end], zeros(Int, nv))) < tol
     end
+  end
+end
+
+@testset "Spin canonisation around a ring" begin
+  # A ring of two maps with spin, m = m2 ∘ m1: m1 a rotation (tunes 0.29, 0.37, spin tune about
+  # 0.28), m2 a nonlinear kick with parameters δ, k and dispersion; 4D and coasting
+  function ring(d, nv)
+    z = [TI.mono(d, i) for i in 1:TI.ndiffs(d)]
+    x, px, y, py = z[1:4]
+    δ, k = z[nv+1:nv+2]
+    r(q, a, b) = (cospi(2q)*a + sinpi(2q)*b, cospi(2q)*b - sinpi(2q)*a)
+    rot = [r(0.29, x, px)..., r(0.37, y, py)...]
+    nv == 5 && push!(rot, z[5] + 0.1*δ + 0.05*δ^2)
+    n = (0.21+0.2*x+0.1*δ, 0.43+0.3*y+0.1*k+0.1*x^2, 1.07+0.1*px)
+    s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
+    m1 = DAMap(v=rot, q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
+    H = 0.1*x^3 - 0.2*x*y^2 + 0.05*x*y*(1+k) + 0.1*(k+δ)*x^2 + 0.2*(k-δ)*y^2 + 0.03*px*y + 0.1*x^4 +
+        0.04*x^3*δ + 0.1*x*δ + 0.05*y*δ^2 + 0.02*x*δ*k
+    F = [-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]
+    nv == 5 && push!(F, -TI.deriv(H, 6))
+    kick = exp(VectorField(v=F), DAMap(v=z[1:nv], nv=nv))
+    n = (0.1+0.1*δ+0.2*y, 0.05*x, 0.02*px*k)
+    s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
+    m2 = DAMap(v=kick.v[1:nv], q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
+    return m1, m2
+  end
+  # The spin part of a on the closed orbit (a function of the parameters), the vector e rotated by q
+  orbitq(a) = Quaternion([TI.par(a.q[i], zeros(Int, NNF.nvars(a))) for i in 1:4]...)
+  rotate(q, e) = (o = zero(q.q0); p = q*Quaternion(o, o+e[1], o+e[2], o+e[3])*inv(q); [p.q1, p.q2, p.q3])
+  # l, n, m (the invariant frame field) on the closed orbit: x̂, ŷ, ẑ rotated by the spin part
+  frame(a) = [rotate(orbitq(a), e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+  dif(v1, v2) = sum(TI.norm_tps.(v1 .- v2))
+  tol = 1e-10
+
+  for nv in (4, 5)
+    d = Descriptor(nv, 5; np=2, po=5, ko=5, to=5)
+    m1, m2 = ring(d, nv)
+    m = m2 ∘ m1
+    a = normal(m)
+    for canonise in (1, 2)
+      # around the ring: a1 = canonised m1 ∘ a at the end of m1, then m2 ∘ a1; the spin phase
+      # advances add up to the spin tune, and canonise = 2 is back at the canonised a
+      nu, nu1, nu2 = zero(m.v[1]), zero(m.v[1]), zero(m.v[1])
+      f = factorise(a; canonise=canonise)
+      factorise(m ∘ f.a; canonise=canonise, spin_phase=nu)
+      a1 = factorise(m1 ∘ f.a; canonise=canonise, spin_phase=nu1).a
+      f2 = factorise(m2 ∘ a1; canonise=canonise, spin_phase=nu2)
+      dnu = nu1 + nu2 - nu
+      @test abs(rem(TI.scalar(dnu), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dnu - TI.scalar(dnu)) < tol
+      @test canonise == 1 || sum(i -> TI.norm_tps(f2.a.q[i] - f.a.q[i]), 1:4) < 1e-9 # (q up to 1e3)
+      # l0 and m0, equal to l and m at the start and transported by the spin of m1 on the closed
+      # orbit, are at the end of m1 l and m rotated around n by the spin phase advance (not by its
+      # opposite: control); n is transported to n
+      l, n, mv = frame(f.a)
+      l1, n1, m1v = frame(a1)
+      Q1 = orbitq(m1 ∘ NNF.factorise_a0(f.a))
+      c1, s1 = cos(2*pi*TI.par(nu1, zeros(Int, nv))), sin(2*pi*TI.par(nu1, zeros(Int, nv)))
+      @test dif(rotate(Q1, n), n1) < tol
+      @test dif(rotate(Q1, l), c1 .* l1 .+ s1 .* m1v) < tol
+      @test dif(rotate(Q1, mv), -s1 .* l1 .+ c1 .* m1v) < tol
+      @test dif(rotate(Q1, l), c1 .* l1 .- s1 .* m1v) > 1e-2
+    end
+
+    # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
+    # its closed orbit (by Newton iterations), with canonise = 0 (TPSAMap: compositions with the
+    # constant parts). The frame at the parameters 0 differs (control)
+    z = [TI.mono(d, i) for i in 1:TI.ndiffs(d)]
+    p = [0.02, 0.01]
+    tm(v) = TPSAMap(v=v, nv=nv, q=[1+0*z[1], 0*z[1], 0*z[1], 0*z[1]])
+    mt = TPSAMap(m)
+    orbit = zeros(nv)
+    M = (I - NNF.jacobian(m)[1:nv, 1:nv])[1:4, 1:4]
+    for _ in 1:20
+      res = [TI.scalar(t) for t in (mt ∘ tm([orbit .+ 0*z[1]; p .+ 0*z[1]])).v[1:nv]] .- orbit
+      orbit[1:4] .+= M \ res[1:4]
+    end
+    mp = DAMap(tm([z[1:nv] .- orbit; z[nv+1:end]]) ∘ mt ∘ tm([z[1:nv] .+ orbit; p .+ 0*z[1]]))
+    nv == 5 && TI.seti!(mp.v[5], 0, 0) # (the shift of t on the orbit)
+    @test norm(TI.scalar.(mp.v[1:4])) < 1e-15 && norm(orbit) > 1e-3
+    fp = factorise(normal(mp); canonise=0)
+    nup = [0.0]
+    factorise(mp ∘ fp.a; canonise=0, spin_phase=nup)
+    f = factorise(a; canonise=1)
+    nu = zero(m.v[1])
+    factorise(m ∘ f.a; canonise=1, spin_phase=nu)
+    at_p(t) = TI.scalar(t ∘ DAMap(v=[z[1:nv]; p .+ 0*z[1]], nv=nv, q=[1, 0, 0, 0]))
+    @test norm(reduce(vcat, frame(fp.a)) .- at_p.(reduce(vcat, frame(f.a)))) < 1e-14
+    @test norm(reduce(vcat, frame(fp.a)) .- TI.scalar.(reduce(vcat, frame(f.a)))) > 1e-4
+    @test abs(rem(nup[1] - at_p(nu), 1, RoundNearest)) < 1e-14
+    @test abs(rem(nup[1] - TI.scalar(nu), 1, RoundNearest)) > 1e-4
   end
 end
 
