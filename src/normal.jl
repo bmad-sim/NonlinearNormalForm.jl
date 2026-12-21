@@ -617,6 +617,10 @@ end
 # Returns the rotation map to put a in Courant Snyder form 
 # The phase advance can be acquired from this map by atan(r11,r22), etc etc
 # Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented
+# canonise = 1: the linear part of a in Courant-Snyder form, for all values of the parameters.
+# canonise = 2: also all nonlinear factors that commute with the normal form (rotations and, with 
+# damping, dilations that depend only on the amplitudes) are moved from a into r: a is then the 
+# same for any normalising map, see the loop over the passes below
 # With damping, r also has the dilation that makes the 2x2 blocks of the linear part of a (for all
 # values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
 # dilations that depend on the amplitudes. log of the dilation is added to damp
@@ -833,9 +837,14 @@ function factorise(
   id = one(b1)
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
-  # The tune shifts removed: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
-  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). With damping the hrₖ do not commute (dilations that depend 
-  # on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  # canonise = 2 removes from a2 every factor that commutes with the normal form. In phasors these 
+  # are the terms zⱼ f(J) of component j (is_tune_shift), f a function of the amplitudes Jᵢ = zᵢz̄ᵢ 
+  # (and the parameters): rotations, and with damping dilations, that depend on the amplitudes. 
+  # Each pass removes those of the logarithm of what is left (after the first, the terms of higher 
+  # order that commutators give): b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ), with exp(F, m) = m ∘ exp(F). 
+  # The part removed is phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁), a product of exponentials of generators 
+  # that depend only on the amplitudes; the canonical a is a_cs ∘ inv(c ∘ phi2 ∘ c⁻¹). Without 
+  # damping the hrₖ commute and phi2 = exp(hr₁ + ... + hrₙ); with damping they do not
   phi2 = one(b1)
   for _ in 1:to
     h = log(b1)
