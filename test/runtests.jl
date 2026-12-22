@@ -432,6 +432,19 @@ end
       @test dif(rotate(Q1, l), c1 .* l1 .- s1 .* m1v) > 1e-2
     end
 
+    # Without a current Descriptor in GTPSA (no TPS may be made with it, only with that of the map)
+    current = GTPSA.desc_current
+    for canonise in (0, 1, 2)
+      f = factorise(normal(m); canonise=canonise)
+      GTPSA.desc_current = Descriptor(Ptr{GTPSA.Desc}(C_NULL))
+      try
+        f0 = factorise(normal(m); canonise=canonise)
+        @test all(i -> TI.norm_tps(f0.a.q[i] - f.a.q[i]) == 0, 1:4)
+      finally
+        GTPSA.desc_current = current
+      end
+    end
+
     # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
     # its closed orbit (by Newton iterations), with canonise = 0 (TPSAMap: compositions with the
     # constant parts). The frame at the parameters 0 differs (control)

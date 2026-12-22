@@ -637,7 +637,7 @@ function _canonise_spin(a, canonise, spin_phase)
     K = atan(TI.par(a.q.q2, ords), TI.par(a.q.q0, ords))
   end
   g = one(a)
-  setquat!(g.q, q=[cos(K), 0, -sin(K), 0])
+  setquat!(g.q, q=[cos(K), zero(K), -sin(K), zero(K)])
   Kphase = K
   if canonise == 2
     # 2) In phasors, the terms of the amplitudes (and the parameters) of the y component of the
@@ -665,7 +665,7 @@ function _canonise_spin(a, canonise, spin_phase)
       q = q*Quaternion(cos(dK), zero(dK), -sin(dK), zero(dK))
     end
     K = K + real(Kp ∘ ci_map(a))
-    setquat!(g.q, q=[cos(K), 0, -sin(K), 0])
+    setquat!(g.q, q=[cos(K), zero(K), -sin(K), zero(K)])
     Kphase = Kphase + real(Kp) # (in the phasors, as the phases)
   end
   isnothing(spin_phase) || _add_spin_phase!(spin_phase, -Kphase/pi)
