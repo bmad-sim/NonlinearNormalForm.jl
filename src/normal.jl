@@ -193,8 +193,8 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     n0 = real.(TI.scalar.(vect(m1.q)))
     n0 = n0/norm(n0) # normalize to 1
     # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (or along z,
-    # then x, if it is horizontal)
-    k = findfirst(i -> abs(n0[i]) > 1e-10, SA[2, 3, 1])
+    # then x, if it is nearly horizontal: not by the sign of a rounding error)
+    k = findfirst(i -> abs(n0[i]) > 0.1, SA[2, 3, 1])
     if n0[SA[2, 3, 1][k]] < 0
       n0 = -n0
     end
@@ -631,14 +631,15 @@ end
 # exp(-K ŷ) = (cos K, 0, -sin K, 0), the rotation around y that commutes with the normal form, K a
 # function of the parameters (canonise >= 1) and the amplitudes (2). Returns a ∘ g and g, and adds
 # the spin phase -K/π to spin_phase.
-# Where n0 points down (e.g. behind a Siberian snake), the shortest rotation of ŷ to n0 becomes
-# undefined (n0 = -ŷ, a flat ring). There the rotation is the half turn around x (ŷ to -ŷ) and then
-# the shortest one of -ŷ to n0: a without the half turn is canonised, which reverses the sign of K
+# The shortest rotation of ŷ to n0 is undefined for n0 = -ŷ (e.g. behind a Siberian snake). Where n0
+# points down (n0y < -1/2, away from both n0 = -ŷ and horizontal n0, common in spin rotators) the
+# rotation is the half turn around x (ŷ to -ŷ) and then the shortest one of -ŷ to n0: a without the
+# half turn is canonised, which reverses the sign of K
 function _canonise_spin(a, canonise, spin_phase)
   nv = nvars(a)
   nhv = nhvars(a)
   q00 = [real(TI.scalar(q)) for q in a.q]
-  down = q00[1]^2 + q00[3]^2 < q00[2]^2 + q00[4]^2 # ((1 ± n0y)/2)
+  down = q00[1]^2 + q00[3]^2 < 1/4 # ((1 + n0y)/2)
   a_in = a
   if down
     turn = one(a)
@@ -754,9 +755,9 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   With spin (`canonise >= 0`), `r` also has the rotation of the spin around y, which commutes with
   the normal form, that makes the spin part of `a` canonical: on the orbit (the variables at 0) the
   rotation of ŷ to n0 around an axis in the x-z plane (q₂ = 0), for the parameters at 0 (`0`) or
-  all values of the parameters (`1`) (where n0 points down, a half turn around x and then the
-  rotation of -ŷ to n0 around an axis in the x-z plane, q₃ = 0: l, m and the spin phase jump where
-  n0 crosses the horizontal plane, n and the spin tune do not depend on it); for `canonise = 2` also the y component of the logarithm of
+  all values of the parameters (`1`) (where n0y < -1/2, a half turn around x and then the rotation
+  of -ŷ to n0 around an axis in the x-z plane, q₃ = 0: l, m and the spin phase jump where n0y
+  crosses -1/2, n and the spin tune do not depend on it); for `canonise = 2` also the y component of the logarithm of
   the spin part in phasors has no terms of the amplitudes (as in FPP's `c_remove_y_rot`). The
   conjugations of ŷ, x̂ and ẑ with the spin part are the invariant frame field n, l and m: one-turn
   periodic functions of phase space (and the parameters). The canonisation chooses l and m (n does

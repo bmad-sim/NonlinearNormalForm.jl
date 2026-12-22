@@ -458,6 +458,24 @@ end
       end
     end
 
+    # Where n0 is horizontal the canonisation does not depend on the sign of a tiny n0y (it switches
+    # at n0y = -1/2, where it jumps: control)
+    n1 = frame(a)[2]
+    tilted(n0y) = begin # a rotated so that n0 is along x, with the given n0y
+      e = TI.scalar.(n1); t = [sqrt(1 - n0y^2), n0y, 0]
+      c, w = 1 + sum(e .* t), [e[2]*t[3] - e[3]*t[2], e[3]*t[1] - e[1]*t[3], e[1]*t[2] - e[2]*t[1]]
+      rot = DAMap(v=[TI.mono(d, i) for i in 1:nv], q=[c; w] ./ sqrt(c^2 + sum(abs2, w)) .+ 0*TI.mono(d, 1), nv=nv)
+      nu = zero(m.v[1])
+      f = factorise(rot ∘ a; canonise=2, spin_phase=nu)
+      ([TI.scalar.(e) for e in frame(f.a)], TI.scalar(nu))
+    end
+    function jump(h1, h2)
+      (f1, nu1), (f2, nu2) = tilted(h1), tilted(h2)
+      return maximum(norm.(f1 .- f2)), abs(nu1 - nu2)
+    end
+    @test maximum(jump(1e-10, -1e-10)) < 1e-8
+    @test maximum(jump(-0.5 + 1e-10, -0.5 - 1e-10)) > 0.1
+
     flat && continue
     # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
     # its closed orbit (by Newton iterations), with canonise = 0 (TPSAMap: compositions with the
