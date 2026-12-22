@@ -373,15 +373,19 @@ end
 
 @testset "Spin canonisation around a ring" begin
   # A ring of two maps with spin, m = m2 ∘ m1: m1 a rotation (tunes 0.29, 0.37, spin tune about
-  # 0.28), m2 a nonlinear kick with parameters δ, k and dispersion; 4D and coasting
-  function ring(d, nv)
+  # 0.28), m2 a nonlinear kick with parameters δ, k and dispersion; 4D and coasting. With snake, the
+  # spin is turned by π around x at the end of m1 and back in m2: n0 points down there. With flat,
+  # n0 is vertical on the orbit at the parameters 0; down reverses the spin rotations of the ring
+  function ring(d, nv; snake=false, flat=false, down=false)
     z = [TI.mono(d, i) for i in 1:TI.ndiffs(d)]
     x, px, y, py = z[1:4]
     δ, k = z[nv+1:nv+2]
     r(q, a, b) = (cospi(2q)*a + sinpi(2q)*b, cospi(2q)*b - sinpi(2q)*a)
     rot = [r(0.29, x, px)..., r(0.37, y, py)...]
     nv == 5 && push!(rot, z[5] + 0.1*δ + 0.05*δ^2)
-    n = (0.21+0.2*x+0.1*δ, 0.43+0.3*y+0.1*k+0.1*x^2, 1.07+0.1*px)
+    n = flat ? (0.2*x+0.1*δ, 1.17+0.3*y+0.1*k+0.1*x^2, 0.1*px) :
+               (0.21+0.2*x+0.1*δ, 0.43+0.3*y+0.1*k+0.1*x^2, 1.07+0.1*px)
+    down && (n = .-n)
     s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
     m1 = DAMap(v=rot, q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
     H = 0.1*x^3 - 0.2*x*y^2 + 0.05*x*y*(1+k) + 0.1*(k+δ)*x^2 + 0.2*(k-δ)*y^2 + 0.03*px*y + 0.1*x^4 +
@@ -389,9 +393,13 @@ end
     F = [-TI.deriv(H, 2), TI.deriv(H, 1), -TI.deriv(H, 4), TI.deriv(H, 3)]
     nv == 5 && push!(F, -TI.deriv(H, 6))
     kick = exp(VectorField(v=F), DAMap(v=z[1:nv], nv=nv))
-    n = (0.1+0.1*δ+0.2*y, 0.05*x, 0.02*px*k)
+    n = ((flat ? 0.0 : 0.1)+0.1*δ+0.2*y, 0.05*x, 0.02*px*k)
     s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
     m2 = DAMap(v=kick.v[1:nv], q=[s, s*n[1], s*n[2], s*n[3]], nv=nv)
+    if snake
+      turn(sgn) = DAMap(v=z[1:nv], q=[cos(pi/2)+0*x, sgn*sin(pi/2)+0*x, 0*x, 0*x], nv=nv)
+      m1, m2 = turn(1) ∘ m1, m2 ∘ turn(-1)
+    end
     return m1, m2
   end
   # The spin part of a on the closed orbit (a function of the parameters), the vector e rotated by q
@@ -402,11 +410,16 @@ end
   dif(v1, v2) = sum(TI.norm_tps.(v1 .- v2))
   tol = 1e-10
 
-  for nv in (4, 5)
+  for nv in (4, 5), (snake, flat, down) in ((false, false, false), (true, false, false),
+                                            (true, true, false), (false, true, true))
     d = Descriptor(nv, 5; np=2, po=5, ko=5, to=5)
-    m1, m2 = ring(d, nv)
+    m1, m2 = ring(d, nv; snake, flat, down)
     m = m2 ∘ m1
     a = normal(m)
+    # n0 points up at the start (whatever the sense of the spin rotation), and down behind the snake
+    n0y(a) = TI.scalar(frame(a)[2][2])
+    @test n0y(a) > 0.1 && (!flat || n0y(a) ≈ 1)
+    @test (n0y(m1 ∘ a) < -0.1) == snake
     for canonise in (1, 2)
       # around the ring: a1 = canonised m1 ∘ a at the end of m1, then m2 ∘ a1; the spin phase
       # advances add up to the spin tune, and canonise = 2 is back at the canonised a
@@ -445,6 +458,7 @@ end
       end
     end
 
+    flat && continue
     # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
     # its closed orbit (by Newton iterations), with canonise = 0 (TPSAMap: compositions with the
     # constant parts). The frame at the parameters 0 differs (control)
