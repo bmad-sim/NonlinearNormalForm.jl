@@ -58,12 +58,13 @@ end
       @test norm(exp(log(complex(exp(G, m))), one(complex(m))) - complex(exp(G, m))) < tol
     end
     @test norm(exp(F, m) - (m + F*m + F*(F*m)/2 + F*(F*(F*m))/6)) < tol
-    # also with a large rotation of the spin by θ on the orbit (log did not converge near θ = π)
+    # also with a large rotation of the spin by θ on the orbit (log did not converge near θ = π, and near 2π)
     Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do # (exp: slow convergence)
-      for θ in (1.0, 2.9, 3.14, 4.5, 5.5)
+      for θ in (1.0, 2.9, 3.14, 4.5, 5.5, 6.1, 6.2)
         w = θ/2 .* (0.3, 0.8, 0.5)./norm((0.3, 0.8, 0.5))
         G = VectorField(v=F.v, q=Quaternion(0*x[1], w[1] + 0.1*x[1] + 0.05*k, w[2] + 0.2*x[3], w[3] + 0.1*x[2]*k))
-        @test norm(log(exp(G, one(m))) - G) < tol
+        # (near 2π rounding errors grow, at order 3 as (2π - θ)^-3)
+        @test norm(log(exp(G, one(m))) - G) < (θ < 6 ? tol : 100*tol)
       end
     end
 
@@ -416,6 +417,12 @@ end
     m = DAMap(v=[c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]],
               q=[one_ - half*half/2, 0*x[1], half, 0*x[1]], nv=4)
     @test TI.scalar.(frame(normal(m))[2]) ≈ [0, 1, 0]
+    # (but it has no derivative in a parameter that makes one: it was NaN)
+    dp = Descriptor(4, 2; np=1, po=1)
+    xp = [vars(dp); TI.mono(dp, 5)]
+    mp = DAMap(v=[c*xp[1] + s*xp[2], c*xp[2] - s*xp[1], 0.6*xp[3] + 0.8*xp[4], 0.6*xp[4] - 0.8*xp[3]],
+               q=[1 + 0*xp[1], 0.1*xp[5], 0*xp[1], 0*xp[1]], nv=4, np=1)
+    @test_throws "no derivatives in them" normal(mp)
   end
 
   for nv in (4, 5), (snake, flat, down) in ((false, false, false), (true, false, false),

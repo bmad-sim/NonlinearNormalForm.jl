@@ -259,6 +259,11 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
             for k in 1:nhv # ignore coasting plane
               lam *= eg[k]^ords[k]
             end
+            if abs(1-lam) < 1e-13 && all(k->iszero(ords[k]), 1:nhv) # (a term of the parameters alone)
+              abs(v) < 1e-13 && return
+              error(LazyString("The spin tune of the closed orbit is a whole number (e.g. 0 without bends) and its spin ",
+                               "rotation depends on the parameters: n0 has no derivatives in them there"))
+            end
             TI.setm!(na[j], v/(1-lam), mono)
           end
         end
@@ -704,15 +709,16 @@ function _log_factor(q)
   s = q.q1^2 + q.q2^2 + q.q3^2
   f = one(c)
   t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
   for _ in 1:60 # (an angle near 2π, c -> -1, needs many)
-    0 <= t0 < 0.01 && break
+    small() && break
     nrm = sqrt((1 + c)^2 + s)
     f = f*2/nrm
     c = (1 + c)/nrm
     s = s/nrm^2
     t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
   end
-  0 <= t0 < 0.01 || error("The logarithm of the quaternion is not defined (angle 2π)")
+  small() || error("The logarithm of the quaternion is not defined (angle 2π)")
   t = s/c^2
   term = one(t)
   h = one(t)
@@ -787,7 +793,7 @@ Steps for `canonise >= 1`:
    give). The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; without damping the hrₖ commute
    and it is `exp(hr₁ + ... + hrₙ)`, with damping it is not.
 3. The phases and dampings of `phi2`, as functions of the amplitudes in the coordinates of `a`.
-4. With spin (also for `canonise = 0`): `a ∘ g`, g the rotation of the spin around y by 2K,
+4. With spin (also for `canonise = 0`): `a ∘ g`, g the rotation of the spin around y by -2K,
    K = atan(q₂, q₀) on the orbit; for `canonise = 2` in phasors then Newton passes on the terms of
    the amplitudes of the y component of the logarithm.
 
