@@ -410,6 +410,14 @@ end
   dif(v1, v2) = sum(TI.norm_tps.(v1 .- v2))
   tol = 1e-10
 
+  # Without a spin rotation on the closed orbit (here only with x) n0 is ŷ (it was NaN, an error)
+  let d = Descriptor(4, 2), x = vars(d), c = cos(0.7), s = sin(0.7)
+    one_, half = 1 + 0*x[1], 0.05*x[1]
+    m = DAMap(v=[c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]],
+              q=[one_ - half*half/2, 0*x[1], half, 0*x[1]], nv=4)
+    @test TI.scalar.(frame(normal(m))[2]) ≈ [0, 1, 0]
+  end
+
   for nv in (4, 5), (snake, flat, down) in ((false, false, false), (true, false, false),
                                             (true, true, false), (false, true, true))
     d = Descriptor(nv, 5; np=2, po=5, ko=5, to=5)

@@ -191,7 +191,8 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # The choice here is 
     # We do a cross product of n0 and yhat:
     n0 = real.(TI.scalar.(vect(m1.q)))
-    n0 = n0/norm(n0) # normalize to 1
+    # normalize to 1 (without a spin rotation on the closed orbit, e.g. without bends, every axis is one)
+    n0 = norm(n0) < 1e-14 ? one.(n0) .* SA[0, 1, 0] : n0/norm(n0)
     # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (or along z,
     # then x, if it is nearly horizontal: not by the sign of a rounding error)
     k = findfirst(i -> abs(n0[i]) > 0.1, SA[2, 3, 1])
