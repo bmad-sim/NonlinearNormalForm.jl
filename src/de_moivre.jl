@@ -4,7 +4,7 @@ function compute_de_moivre(a1::DAMap{V0}, ::Val{linear}=Val{true}()) where {V0<:
   # jt_mat in FPP is symplectic s matrix
   nhv = nhvars(a1)
   if linear
-    let a1_mat = jacobian(a1, HVARS), a1i_mat = inv(a1_mat)
+    let a1_mat = jacobian(a1, HVARS), a1i_mat = matinv(a1_mat)
       B = StaticArrays.sacollect(SVector{div(nhv, 2),typeof(a1_mat)}, a1_mat*jp_mat(a1, i)*a1i_mat for i in 1:div(nhv, 2))
       K = StaticArrays.sacollect(SVector{div(nhv, 2),typeof(a1_mat)}, -j_mat(a1)*B[i] for i in 1:div(nhv, 2))
       E = StaticArrays.sacollect(SVector{div(nhv, 2),typeof(a1_mat)}, -B[i]*j_mat(a1) for i in 1:div(nhv, 2))
@@ -45,7 +45,7 @@ function compute_de_moivre(a1::DAMap, ::Val{linear}=Val{true}()) where {linear}
   # jt_mat in FPP is symplectic s matrix
   nhv = nhvars(a1) 
   if linear
-    let a1_mat = jacobian(a1, VARS_CPARAM), a1i_mat = inv(a1_mat)
+    let a1_mat = jacobian(a1, VARS_CPARAM), a1i_mat = matinv(a1_mat)
       B = [a1_mat*jp_mat(a1, i)*a1i_mat for i in 1:div(nhv, 2)]
       K = [-j_mat(a1)*B[i] for i in 1:div(nhv, 2)]
       E = [-B[i]*j_mat(a1) for i in 1:div(nhv, 2)]

@@ -555,7 +555,7 @@ function inv!(
   # for inverse of block matrices: https://en.wikipedia.org/wiki/Block_matrix#Inversion
   A = jacobian(m1, VARS)
   B = jacobian(m1, PARAMS)
-  Ai = inv(A)
+  Ai = matinv(A)
   Ri = hcat(Ai, -Ai*B)
 
   clear!(m)

@@ -65,7 +65,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   if np > 0
     M_hvars = jacobian(m, HVARS)  
     M_hparams = jacobian(m, HPARAMS)
-    A0_12 = -inv(M_hvars-I)*M_hparams
+    A0_12 = -matinv(M_hvars-I)*M_hparams
     setray!(a0.v, v_matrix=A0_12, v_matrix_offset=nv) # offset to parameters part
 
     # if we are coasting, then we need to include the effect of the variables on the time-like coordinate
@@ -104,7 +104,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   a1_inv_matrix = real(c_jacobian(m, HVARS)*transpose(E.vectors))
 
   a1 = one(m)
-  setray!(a1.v, v_matrix=inv(a1_inv_matrix))
+  setray!(a1.v, v_matrix=matinv(a1_inv_matrix))
 
   # Continue:
   a1i = one(m)
@@ -122,7 +122,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   # 4: Nonlinear algorithm
   # order by order
   # check if tune shift and kill
-  R_inv = inv(jacobian(m1, HVARS)) # R is diagonal matrix
+  R_inv = matinv(jacobian(m1, HVARS)) # R is diagonal matrix
   ri = one(m1)
   setray!(ri.v, v_matrix=R_inv)
 
@@ -385,7 +385,7 @@ function _factorise(a, ::Val{AS}=Val{true}()) where {AS}
     end
   end
   if !isnothing(a.s)
-    M = inv(jacobian(a0))
+    M = matinv(jacobian(a0))
     a1t.s .= M*a.s*transpose(M)
   end
   a1 = zero(a1t)
@@ -601,7 +601,7 @@ function equilibrium_moments(m::DAMap, a::DAMap=normal(m,1))
   C = c_jacobian(m, HVARS)
   CI = ci_jacobian(m, HVARS)
   A = jacobian(a, HVARS)
-  AI = inv(A)
+  AI = matinv(A)
   Λ = CI * AI * jacobian(m, HVARS) * A * C
   b = (CI*AI)*m.s*transpose(CI*AI)
 
@@ -622,7 +622,7 @@ function log_dilation(a, to)
   cut(t) = foldl(TI.cutdiff, 1:2*nd; init=t)
   dets = [cut(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1])
           for i in 1:nd, j in 1:nd]
-  deti = inv(TI.scalar.(dets))
+  deti = matinv(TI.scalar.(dets))
   d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
   for _ in 1:to # each iteration is correct to one more order in the parameters
     res = [1 - sum(cut(dets[i,j]*d2[j]) for j in 1:nd) for i in 1:nd]
@@ -881,7 +881,7 @@ function factorise(
       end
       #a_matrix = jacobian(a, VARS)*jacobian(canoniser, VARS)
       tmp = block_det(a, a_matrix) 
-      tmp2 = inv(tmp)
+      tmp2 = matinv(tmp)
 
       dampt = sqrt.(sum(tmp2, dims=2))
       Λi = double_diag(dampt)
