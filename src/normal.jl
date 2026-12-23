@@ -713,6 +713,7 @@ function _log_factor(q)
   for _ in 1:60 # (an angle near 2π, c -> -1, needs many)
     small() && break
     nrm = sqrt((1 + c)^2 + s)
+    real(TI.scalar(nrm)) < 1e-7 && break # (c = -1 up to rounding errors)
     f = f*2/nrm
     c = (1 + c)/nrm
     s = s/nrm^2

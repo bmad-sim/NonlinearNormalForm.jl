@@ -67,6 +67,7 @@ end
         @test norm(log(exp(G, one(m))) - G) < (θ < 6 ? tol : 100*tol)
       end
     end
+    @test_throws "angle 2π" NNF._log_factor(Quaternion(-1 + 0*x[1], 0*x[1], 1e-9 + 0*x[1], 0*x[1]))
 
     # [F,H] as operators
     @test norm(NNF.lb(F, H)*m - (F*(H*m) - H*(F*m))) < tol
