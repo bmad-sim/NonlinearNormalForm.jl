@@ -207,12 +207,19 @@ function normalize_eigenmode!(evec_pair, eval_pair, phase_mode::Integer=-1)
 end
 
 
+# Whether v'*S*v = 2i Σ imag(conj(q)*p) is not zero, up to rounding errors and for any units of q and p
+function is_normalizable(v)
+  qp = [conj(v[i])*v[i+1] for i in 1:2:length(v)]
+  return abs(sum(imag, qp)) > sqrt(eps(real(eltype(v))))*sum(abs, qp)
+end
+
 """
     moveback_unstable!(F::Eigen) -> Int
 
-Moves back eigenvectors with eigenvalues having a zero imaginary component to the end of 
-the `values` and `vectors` arrays in the Eigen struct, and returns the number of unstable 
-eigenvectors. 
+Moves back the eigenvectors `v` that cannot be normalized, those with `v'*S*v = 0`, to the end of 
+the `values` and `vectors` arrays in the Eigen struct, and returns their number. These are the 
+unstable modes: those with real eigenvalues, and those of a coupled (sum) resonance, whose complex 
+eigenvalues are not on the unit circle. (Damped modes can be normalized.)
 
 Also: will pair complex conjugates if not already done.
 
@@ -228,7 +235,7 @@ function moveback_unstable!(F::Eigen)
   nv = size(evals,1)
 
   for i in 1:nv
-    if imag(evals[i]) == 0
+    if !is_normalizable(view(evecs, :, i))
       cnt += 1
     elseif cnt != 0
       evals[i-cnt], evals[i] = evals[i], evals[i-cnt]

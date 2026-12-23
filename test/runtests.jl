@@ -734,6 +734,32 @@ end
     @test norm(TI.norm_tps.(NNF.checksymp(truncated(testmap(Descriptor(4, 5; np=2, po=3, ko=3, to=7), 0), d)))) < 1e-12
 end
 
+@testset "Unstable modes" begin
+  # M = T*K*inv(T) with T symplectic. K: rotations; one plane with real eigenvalues; both planes on a sum resonance, with
+  # the complex eigenvalues g*exp(±iμ), exp(±iμ)/g
+  rot(mu) = [cos(mu) sin(mu); -sin(mu) cos(mu)]
+  planes(a, b) = [a zeros(2, 2); zeros(2, 2) b]
+  function resonance(g, mu) # (x, y) -> g*R*(x, y), (px, py) -> R*(px, py)/g
+    K = zeros(4, 4)
+    K[[1, 3], [1, 3]], K[[2, 4], [2, 4]] = g*rot(mu), rot(mu)/g
+    return K
+  end
+  S = planes([0 1; -1 0], [0 1; -1 0])
+  T = planes([3.0 0; -0.7 1/3], [0.5 0; 0.2 2.0])*exp(S*[0.1 0.02 0.05 0.01; 0.02 0.2 0.03 0.04; 0.05 0.03 0.1 0.02; 0.01 0.04 0.02 0.3])
+  map_(K) = DAMap(tpsa=Descriptor(4, 1), nv=4, np=0, v_matrix=T*K/T)
+  damped = planes(0.99*rot(0.3), 0.98*rot(1.1))
+  for K in (planes(rot(0.3), rot(1.1)), planes(rot(0.3), rot(-0.3 + 1e-3)), planes(rot(0.3), rot(0.3)), damped)
+    @test normal(map_(K)) isa DAMap
+  end
+  for K in (planes([2.0 0; 0 0.5], rot(1.1)), planes(-[1.01 0; 0 1/1.01], rot(1.1)), resonance(5.0, 1.5), resonance(1.001, 0.4))
+    M = T*K/T
+    @test norm(M'*S*M - S) < 1e-12 && maximum(abs, NNF.mat_eigen(M; error_unstable=false).values) > 1.0009
+    @test_throws "unstable" normal(map_(K))
+  end
+  F = NNF.mat_eigen(T*resonance(5.0, 1.5)/T; error_unstable=false)
+  @test all(v -> abs(v'*S*v) < 1e-12, eachcol(F.vectors))
+end
+
 @testset "Comparison with FPP" begin
 
     tol = 1e-12
