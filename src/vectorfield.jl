@@ -33,7 +33,7 @@ end
 
 @inline function checkvfsanity(F::VectorField{V,Q}) where {V,Q}
   # Static checks:
-  TI.is_tps_type(eltype(V)) isa TI.IsTPSType || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
+  TI.is_tps(eltype(V)) isa TI.IsTPS || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
   Q == Nothing || eltype(Q) == eltype(V) || error("Quaternion number type $(eltype(Q)) must be $(eltype(V)) (equal to orbital ray)")
 
   # Runtime checks:
@@ -45,7 +45,7 @@ end
 # Field initialization functions.
 
 # These may be overrided by external array packages.
-function init_vf_x(::Type{V}, init::AbstractTPSAInit, nv::Integer) where {V<:AbstractVector}
+function init_vf_x(::Type{V}, init, nv::Integer) where {V<:AbstractVector}
   v = similar(V, nv)
   for i in 1:nv
     v[i] = TI.init_tps(TI.numtype(eltype(V)), init) 
@@ -53,14 +53,14 @@ function init_vf_x(::Type{V}, init::AbstractTPSAInit, nv::Integer) where {V<:Abs
   return v
 end
 
-init_vf_q(::Type{Q}, init::AbstractTPSAInit) where {Q<:Union{Nothing,Quaternion}} = init_map_q(Q, init)
+init_vf_q(::Type{Q}, init) where {Q<:Union{Nothing,Quaternion}} = init_map_q(Q, init)
 
 # =================================================================================== #
 # StaticArray field initialization functions.
 
 # Consistency checks are made by the `checkvfsanity` run by every map construction,
 # so lengths of arrays here are not checked for consistency with the TPSA
-function init_vf_x(::Type{V}, init::AbstractTPSAInit, nv::Integer) where {V<:StaticVector}
+function init_vf_x(::Type{V}, init, nv::Integer) where {V<:StaticVector}
   v = StaticArrays.sacollect(V, TI.init_tps(TI.numtype(eltype(V)), init) for i in 1:length(V))
   return v
 end
@@ -97,7 +97,7 @@ end
 # Constructors
 
 # Lowest-level, internal
-function _zero(::Type{VectorField{V,Q}}, init::AbstractTPSAInit, nv::Integer) where {V,Q}
+function _zero(::Type{VectorField{V,Q}}, init, nv::Integer) where {V,Q}
   v = init_vf_x(V, init, nv)
   q = init_vf_q(Q, init)
   return VectorField(v, q)
@@ -126,39 +126,36 @@ zero(::Type{VectorField}, F::VectorField{V,Q}) where {V,Q} = _zero(VectorField{V
 zero(::Type{VectorField}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero(VectorField{similar_eltype(V0,eltype(V)),Q}, getinit(m), nvars(m))
 
 # Copy ctor including optional TPSA init change
-function VectorField(F::VectorField; init::AbstractTPSAInit=getinit(F))
-  V = similar_eltype(typeof(F.v), TI.init_tps_type(eltype(V0), init))
-  Q = isnothing(F.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), init)}
-  out_F = _zero(VectorField{V,Q}, init, nvars(F))
+# (the keyword init is the previous name of tpsa)
+function VectorField(F::VectorField; init=getinit(F), tpsa=init)
+  V = similar_eltype(typeof(F.v), TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa))
+  Q = isnothing(F.q) ? Nothing : Quaternion{TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa)}
+  out_F = _zero(VectorField{V,Q}, tpsa, nvars(F))
   copy!(out_F, F)
   return out_F
 end
 
 # Kwarg ctor
 function VectorField(;
-  init::Union{AbstractTPSAInit,Nothing}=nothing,
+  init=nothing, # (the previous name of tpsa)
+  tpsa=init,
   v::Union{AbstractVector,Nothing}=nothing,
   v_matrix::Union{AbstractMatrix,UniformScaling,Nothing}=nothing,
   q::Union{Quaternion,AbstractVector,UniformScaling,Nothing}=nothing,
   q_map::Union{AbstractMatrix,Nothing}=nothing,
   spin::Union{Bool,Nothing}=nothing,
 ) 
-  if isnothing(init)
-    if !isnothing(v) && TI.is_tps_type(eltype(v)) isa TI.IsTPSType
-      init = getinit(first(v))
-    elseif !isnothing(q) && TI.is_tps_type(eltype(q)) isa TI.IsTPSType
-      init = getinit(first(q))
-    else
-      error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
-    end
+  if isnothing(tpsa)
+    tpsa = something(inferinit(v), inferinit(q), Some(nothing))
+    isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
   nv = length(v)
-  nv <= ndiffs(init) || error("Number of variables specified for VectorField ($nv) is greater than the number of differentials ($(ndiffs(init))) in the TPSA")
+  nv <= ndiffs(tpsa) || error("Number of variables specified for VectorField ($nv) is greater than the number of differentials ($(ndiffs(tpsa))) in the TPSA")
 
   # Assemble types:
   W = promote_type(map(t->(!isnothing(t) ? TI.numtype(eltype(t)) : Float64), (v, q))...)
-  TW = TI.init_tps_type(W, init)
+  TW = TI.init_tps_type(W, tpsa)
   V = isnothing(v) ? @_DEFAULT_X(nv){TW} : similar_eltype(typeof(v), TW)
   
   if isnothing(spin)
@@ -170,7 +167,7 @@ function VectorField(;
   end
 
   # Construct vector field:
-  out_F = _zero(VectorField{V,Q}, init, nv)
+  out_F = _zero(VectorField{V,Q}, tpsa, nv)
 
   setray!(out_F.v, v=v, v_matrix=v_matrix)
   if !isnothing(out_F.q) && !isnothing(q)

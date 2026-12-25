@@ -45,7 +45,7 @@ abstract type TaylorMap{V0<:AbstractVector,V<:AbstractVector,Q<:Union{Quaternion
 @inline function checkmapsanity(m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S}
   # Static checks:
   ismutabletype(V0) || error("Reference orbit array must be mutable: $V0 is immutable.")
-  TI.is_tps_type(eltype(V)) isa TI.IsTPSType || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
+  TI.is_tps(eltype(V)) isa TI.IsTPS || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
   eltype(V0) == TI.numtype(eltype(V)) || error("Reference orbit number type $(eltype(V0)) must be $(TI.numtype(eltype(V))) (equal to the type of the orbital ray scalar part)")
   Q == Nothing || eltype(Q) == eltype(V) || error("Quaternion number type $(eltype(Q)) must be $(eltype(V)) (equal to orbital ray)")
   S == Nothing || ismutabletype(S) || error("Stochastic envelope matrix must be mutable: $S is immutable.")
@@ -124,13 +124,13 @@ end
 # flexibility for different TPSA packages/modes.
 
 # These may be overrided by external array packages.
-function init_map_x0(::Type{V0}, init::AbstractTPSAInit, nv::Integer) where {V0<:AbstractVector}
+function init_map_x0(::Type{V0}, init, nv::Integer) where {V0<:AbstractVector}
   v0 = similar(V0, nv)
   v0 .= 0
   return v0
 end
 
-function init_map_x(::Type{V}, init::AbstractTPSAInit, nv::Integer, reuse::Union{Nothing,TaylorMap}=nothing) where {V<:AbstractVector}
+function init_map_x(::Type{V}, init, nv::Integer, reuse::Union{Nothing,TaylorMap}=nothing) where {V<:AbstractVector}
   nn = ndiffs(init)
   v = similar(V, nn)
   for i in 1:nv
@@ -148,7 +148,7 @@ function init_map_x(::Type{V}, init::AbstractTPSAInit, nv::Integer, reuse::Union
   return v
 end
 
-function init_map_q(::Type{Q}, init::AbstractTPSAInit) where {Q<:Union{Nothing,Quaternion}}
+function init_map_q(::Type{Q}, init) where {Q<:Union{Nothing,Quaternion}}
   if Q != Nothing
     q0 = TI.init_tps(TI.numtype(eltype(Q)), init) 
     q1 = TI.init_tps(TI.numtype(eltype(Q)), init) 
@@ -161,7 +161,7 @@ function init_map_q(::Type{Q}, init::AbstractTPSAInit) where {Q<:Union{Nothing,Q
   return q
 end
 
-function init_map_s(::Type{S}, init::AbstractTPSAInit, nv::Integer) where {S<:Union{Nothing,AbstractMatrix}}
+function init_map_s(::Type{S}, init, nv::Integer) where {S<:Union{Nothing,AbstractMatrix}}
   if S != Nothing
     s = similar(S, nv, nv)
     s .= 0
@@ -176,12 +176,12 @@ end
 
 # Consistency checks are made by the `checkmapsanity` run by every map construction,
 # so lengths of arrays here are not checked for consistency with the TPSA
-function init_map_x0(a::Type{V0}, ::AbstractTPSAInit, nv::Integer) where {V0<:StaticVector}
+function init_map_x0(a::Type{V0}, init, nv::Integer) where {V0<:StaticVector}
   v0 = StaticArrays.sacollect(V0, 0 for i in 1:length(V0))
   return v0
 end
 
-function init_map_x(::Type{V}, init::AbstractTPSAInit, nv::Integer, reuse::Union{Nothing,TaylorMap}=nothing) where {V<:StaticVector}
+function init_map_x(::Type{V}, init, nv::Integer, reuse::Union{Nothing,TaylorMap}=nothing) where {V<:StaticVector}
   # reuse parameters if applicable
   if reuse isa TaylorMap && eltype(V) == eltype(reuse.v) && init == getinit(reuse)
     v = StaticArrays.sacollect(V, (i <= nv ? TI.init_tps(TI.numtype(eltype(V)), init) :  reuse.v[i]) for i in 1:length(V))
@@ -193,7 +193,7 @@ function init_map_x(::Type{V}, init::AbstractTPSAInit, nv::Integer, reuse::Union
   return v
 end
 
-function init_map_s(::Type{S}, ::AbstractTPSAInit, nv::Integer) where {S<:StaticMatrix}
+function init_map_s(::Type{S}, init, nv::Integer) where {S<:StaticMatrix}
   s = StaticArrays.sacollect(S, 0 for i in 1:length(S))
   return s
 end
@@ -246,7 +246,7 @@ for t = (:DAMap, :TPSAMap)
 @eval begin
 
 # Lowest-level, internal
-function _zero(::Type{$t{V0,V,Q,S}}, init::AbstractTPSAInit, nv::Integer, reuse::Union{TaylorMap,Nothing}=nothing) where {V0,V,Q,S}
+function _zero(::Type{$t{V0,V,Q,S}}, init, nv::Integer, reuse::Union{TaylorMap,Nothing}=nothing) where {V0,V,Q,S}
   out_v0 = init_map_x0(V0, init, nv)
   out_v = init_map_x(V, init, nv, reuse)
   out_q = init_map_q(Q, init)
@@ -272,19 +272,21 @@ end
 zero(::Type{$t}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero($t{V0,V,Q,S}, getinit(m), nvars(m), m)
 
 # Copy ctor including optional TPSA init change
-function $t(m::TaylorMap; init::AbstractTPSAInit=getinit(m))
+# (the keyword init is the previous name of tpsa)
+function $t(m::TaylorMap; init=getinit(m), tpsa=init)
   V0 = typeof(m.v0)
-  V = similar_eltype(typeof(m.v), TI.init_tps_type(eltype(V0), init))
-  Q = isnothing(m.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), init)}
+  V = similar_eltype(typeof(m.v), TI.init_tps_type(eltype(V0), tpsa))
+  Q = isnothing(m.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), tpsa)}
   S = typeof(m.s)
-  out_m = _zero($t{V0,V,Q,S}, init, nvars(m), m)
+  out_m = _zero($t{V0,V,Q,S}, tpsa, nvars(m), m)
   copy!(out_m, m)
   return out_m
 end
 
 # Kwarg ctor:
 function $t(;
-  init::Union{AbstractTPSAInit,Nothing}=nothing,
+  init=nothing, # (the previous name of tpsa)
+  tpsa=init,
   nv::Union{Integer,Nothing}=nothing,
   np::Union{Integer,Nothing}=nothing,
   v0::Union{AbstractArray,Nothing}=nothing,
@@ -306,14 +308,9 @@ function $t(;
     q = reshape(q, (4))
   end
 
-  if isnothing(init)
-    if !isnothing(v) && TI.is_tps_type(eltype(v)) isa TI.IsTPSType
-      init = getinit(first(v))
-    elseif !isnothing(q) && TI.is_tps_type(eltype(q)) isa TI.IsTPSType
-      init = getinit(first(q))
-    else
-      error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
-    end
+  if isnothing(tpsa)
+    tpsa = something(inferinit(v), inferinit(q), Some(nothing))
+    isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
   # Try to infer nv if not provided
@@ -345,16 +342,16 @@ function $t(;
 
 
   if isnothing(np)
-    np = ndiffs(init) - nv
+    np = ndiffs(tpsa) - nv
   end
 
   nn = nv+np
-  # Check if nv+np agrees with ndiffs in init
-  nn == ndiffs(init) || error("Number of variables + parameters does not agree with the number of differentials in the TPSA")
+  # Check if nv+np agrees with ndiffs in tpsa
+  nn == ndiffs(tpsa) || error("Number of variables + parameters does not agree with the number of differentials in the TPSA")
 
   # Assemble types:
   W = promote_type(map(t->(!isnothing(t) ? TI.numtype(eltype(t)) : Float64), (v0, v, q, s))...)
-  TW = TI.init_tps_type(W, init)
+  TW = TI.init_tps_type(W, tpsa)
   V0 =  @_DEFAULT_X0(nv){W} #isnothing(v0) ? @_DEFAULT_X0(nv){W} : similar_eltype(typeof(v0), W)
   V = @_DEFAULT_X(nn){TW} #isnothing(v) ? @_DEFAULT_X(nn){TW} : similar_eltype(typeof(v), TW)
 
@@ -374,10 +371,10 @@ function $t(;
     S = Nothing
   end
 
-  #return $t{V0,V,Q,S}, init, nv
+  #return $t{V0,V,Q,S}, tpsa, nv
 
   # Construct map:
-  out_m = _zero($t{V0,V,Q,S}, init, nv)
+  out_m = _zero($t{V0,V,Q,S}, tpsa, nv)
 
   if !isnothing(v0)
     out_m.v0 .= v0
@@ -547,7 +544,7 @@ function inv!(
   m::TaylorMap,
   m1::TaylorMap; 
   do_spin::Bool=true, 
-  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for maxord > 1
+  work_vs::Union{Nothing,NTuple{3}}=nothing, # only needed (and allocated if nothing) for totalord > 1
   work_q::Union{Nothing,Quaternion}=isnothing(m.q) ? nothing : zero(m.q)
 )
 
@@ -565,8 +562,8 @@ function inv!(
   clear!(m)
   setray!(m.v, v_matrix=Ri)
 
-  mo = maxord(m1)
-  if mo > 1
+  to = totalord(m1)
+  if to > 1
     nn = ndiffs(m)
     nv = nvars(m)
     np = nparams(m)
@@ -603,10 +600,10 @@ function inv!(
 
     # At each step in iteration, m should contain the result up to
     # that order
-    for i in 2:mo
+    for i in 2:to
       TI.compose!(view(tmp, 1:nv), view(Ntilde, 1:nv), m.v)
       for j in 1:nv
-        TI.cutord!(tmp[j], tmp[j], mo+1)
+        TI.cutord!(tmp[j], tmp[j], to+1)
         TI.add!(m.v[j], ri[j], tmp[j])
       end
     end
@@ -737,7 +734,7 @@ end
 
 # When composing a TPS scalar/vector function w a map, use orbital part of map:
 function ∘(m2, m1::$t)
-  TI.is_tps_type(eltype(m2)) isa TI.IsTPSType || error("Cannot compose: $(eltype(m2)) is not a TPS type supported by TPSAInterface.jl")
+  TI.is_tps(eltype(m2)) isa TI.IsTPS || error("Cannot compose: $(eltype(m2)) is not a TPS type supported by TPSAInterface.jl")
   T = promote_type(eltype(m1.v), eltype(m2))
   T == eltype(m1.v) ? m1xprom = m1.v : m1xprom = T.(m1.v)
   T == eltype(m2) ? m2prom = m2 : m2prom = T.(m2)
