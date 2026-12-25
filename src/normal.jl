@@ -626,7 +626,8 @@ end
 # Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented
 # With damping, r also has the dilation that makes the 2x2 blocks of the linear part of a (for all
 # values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
-# dilations that depend on the amplitudes. log of the dilation is added to damp
+# dilations that depend on the amplitudes. Minus the log of the dilation of r is added to damp (the
+# damping decrement)
 # With compute_r=Val(false), r is not computed and not in the result
 function factorise(
   a::DAMap;
@@ -835,8 +836,8 @@ function factorise(
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
   # The tune shifts removed: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
-  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). With damping the hrₖ do not commute (dilations that depend 
-  # on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). If a is not symplectic (damping) the hrₖ do not commute 
+  # (dilations that depend on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
   phi2 = one(b1)
   for _ in 1:to
     h = log(b1)
