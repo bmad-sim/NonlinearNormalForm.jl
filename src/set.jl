@@ -8,17 +8,13 @@ function setray!(
   v_matrix::Union{AbstractMatrix,UniformScaling,Nothing}=nothing,
   v_matrix_offset::Integer=0,
 ) where {T}
-  TI.is_tps_type(T) isa TI.IsTPSType || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
+  TI.is_tps(T) isa TI.IsTPS || error("Orbital ray element type must be a truncated power series type supported by `TPSAInterface.jl`")
 
   length(r) <= ndiffs(first(r)) || error("Length of output orbital ray `r` cannot be greater than the number of differentials in the TPSA!")
 
   if !isnothing(scalar)
     length(r) <= length(scalar) || error("Length of input vector `scalar` cannot be greater than the length of output vector `r`!")
-    if TI.is_tps_type(eltype(scalar)) isa TI.IsTPSType # TPS input
-      foreach((out_xi, xi)->TI.seti!(out_xi, TI.geti(xi, 0), 0), view(r, 1:length(scalar)), scalar)
-    else
-      foreach((out_xi, xi)->TI.seti!(out_xi, xi, 0), view(r, 1:length(scalar)), scalar)
-    end
+    foreach((out_xi, xi)->TI.seti!(out_xi, TI.scalar(xi), 0), view(r, 1:length(scalar)), scalar)
   end
 
   if !isnothing(v)
@@ -58,7 +54,7 @@ function setquat!(
   q::Union{Quaternion,AbstractVector,UniformScaling,Nothing}=nothing,
   q_map::Union{AbstractMatrix,Nothing}=nothing,
 ) where {T}
-  TI.is_tps_type(T) isa TI.IsTPSType || error("Quaternion element type must be a truncated power series type supported by `TPSAInterface.jl`")
+  TI.is_tps(T) isa TI.IsTPS || error("Quaternion element type must be a truncated power series type supported by `TPSAInterface.jl`")
 
   if !isnothing(q)
     if q isa AbstractVector || q isa Quaternion #  TPSA map or scalar part provided:

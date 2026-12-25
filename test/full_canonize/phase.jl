@@ -1,4 +1,4 @@
-d = Descriptor(5, 3, 5, 3)
+d = Descriptor(5, 3; np=5, po=3, ko=3, to=3)
 phase_fpp = [ComplexTPS64{d}(),ComplexTPS64{d}(),ComplexTPS64{d}()]
 phase_fpp[1][[0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 , 0 , 0]] =complex( -0.4577094900006842    , -0.7067899292141147E-16   )
 phase_fpp[1][[0 , 0 , 0 , 0 , 0 , 1 , 0 , 0 , 0 , 0]] =complex(  0.9513483186928892E-03, -0.2866549460891991E-20   )
