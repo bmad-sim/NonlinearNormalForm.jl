@@ -597,20 +597,42 @@ end
 function log_dilation(a, to)
   nv = nvars(a)
   nd = div(nhvars(a), 2)
-  A = [TI.par(a.v[row], [Int(j == col) for j in 1:nv]) for row in 1:2*nd, col in 1:2*nd]
-  # A[row,col] lacks the terms whose product with the variable col is not in the TPSA
-  cut(t) = foldl(TI.cutdiff, 1:2*nd; init=t)
-  dets = [cut(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1])
-          for i in 1:nd, j in 1:nd]
-  deti = inv(TI.scalar.(dets))
-  d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
-  for _ in 1:to # each iteration is correct to one more order in the parameters
-    res = [1 - sum(cut(dets[i,j]*d2[j]) for j in 1:nd) for i in 1:nd]
-    for i in 1:nd, j in 1:nd
-      d2[i] += deti[i,j]*res[j]
+  a11, a12, a21, a22 = zero(a.v[1]), zero(a.v[1]), zero(a.v[1]), zero(a.v[1])
+  D = [zero(a.v[1]) for i in 1:nd, j in 1:nd] # det(Aᵢⱼ)
+  for j in 1:nd
+    x = [Int(k == 2*j-1) for k in 1:nv]
+    p = [Int(k == 2*j) for k in 1:nv]
+    for i in 1:nd
+      TI.par!(a11, a.v[2*i-1], x)
+      TI.par!(a12, a.v[2*i-1], p)
+      TI.par!(a21, a.v[2*i], x)
+      TI.par!(a22, a.v[2*i], p)
+      TI.@FastTPSA! D[i,j] = a11*a22 - a12*a21
     end
   end
-  return [cut(log(d2[i])/2) for i in 1:nd]
+  D0i = inv(TI.scalar.(D))
+  d = [zero(a.v[1]) for _ in 1:nd] # dⱼ², then log(dⱼ)
+  t = zero(a.v[1])
+  # Each pass over the planes is correct to one more order in the parameters
+  for _ in 1:to, i in 1:nd
+    TI.clear!(t)
+    TI.seti!(t, 1, 0)
+    for j in 1:nd
+      TI.@FastTPSA! t = t - D[i,j]*d[j]
+    end
+    for j in 1:nd
+      TI.@FastTPSA! d[j] = d[j] + D0i[j,i]*t
+    end
+  end
+  for i in 1:nd
+    TI.@FastTPSA! d[i] = log(d[i])/2
+    # The linear part of a lacks the terms whose product with the variable is not in the TPSA
+    for k in 1:2*nd
+      TI.cutdiff!(t, d[i], k)
+      d[i], t = t, d[i]
+    end
+  end
+  return d
 end
 
 # Returns the rotation map to put a in Courant Snyder form 
