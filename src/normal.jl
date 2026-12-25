@@ -376,7 +376,7 @@ function _factorise(a)
     end
   end
   if !isnothing(a.s)
-    M = matinv(jacobian(a0))
+    M = inv(jacobian(a0))
     a1t.s .= M*a.s*transpose(M)
   end
   a1 = zero(a1t)
