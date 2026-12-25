@@ -684,14 +684,16 @@ function factorise(
     # Need to include parameter dependence if nonlinear, so "var-par"
     t1 = TI.par(a.v[2*i-1], [Int(j == 2*i-1) for j in 1:nv])
     t2 = TI.par(a.v[2*i-1], [Int(j == 2*i) for j in 1:nv])
-    t = TI.cutord(sqrt(TI.cutord(t1^2, to)+TI.cutord(t2^2, to)), to)
-    cphi = TI.cutord(t1/t, to)
-    sphi = TI.cutord(t2/t, to)
+    # t1, t2 lack the terms whose product with the variable 2*i-1, 2*i is not in the TPSA
+    cut(t) = TI.cutdiff(TI.cutdiff(t, 2*i-1), 2*i)
+    t = cut(sqrt(cut(t1^2)+cut(t2^2)))
+    cphi = cut(t1/t)
+    sphi = cut(t2/t)
     if TI.scalar(sphi)*TI.scalar(t2) + TI.scalar(cphi)*TI.scalar(t1) < 0
       cphi = -cphi
       sphi = -sphi
     end
-    phi = TI.cutord(atan(sphi,cphi), to)
+    phi = cut(atan(sphi,cphi))
 
     TI.seti!(lin_canoniser.v[2*i-1], TI.scalar( cphi), 2*i-1)
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( cphi), 2*i)
@@ -699,7 +701,7 @@ function factorise(
     TI.seti!(lin_canoniser.v[2*i],   TI.scalar( sphi), 2*i-1)
 
     if !isnothing(phase)
-      TI.add!(phase[i], phase[i], TI.cutord(phi/(2*pi), to))
+      TI.add!(phase[i], phase[i], phi/(2*pi))
     end
 
     TI.seti!(phi, 0, 0) # set scalar part to zero bc linear canonization separate
@@ -799,7 +801,7 @@ function factorise(
   # Now need to update phase
   if !isnothing(phase)
     for i in 1:div(nhv, 2)
-      TI.add!(phase[i], phase[i], -TI.cutord(angle(TI.divdiff(phi2.v[2*i-1], 2*i-1))/(2*pi), to))
+      TI.add!(phase[i], phase[i], -TI.cutdiff(angle(TI.divdiff(phi2.v[2*i-1], 2*i-1))/(2*pi), 2*i-1))
     end
     if coast
       TI.add!(phase[end], phase[end], real((ci ∘ r ∘ c).v[nt]))
