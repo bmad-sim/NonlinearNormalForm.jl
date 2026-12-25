@@ -598,6 +598,28 @@ function equilibrium_moments(m::DAMap, a::DAMap=normal(m,1))
   return real((A*C)*Σc*transpose(A*C))
 end
 
+# The logarithms of the dilations dⱼ (one per plane) of the canonisation with damping, as functions 
+# of the parameters: as in the linear case Σⱼ det(Aᵢⱼ)*dⱼ² = 1, with the 2x2 blocks Aᵢⱼ of the 
+# linear part of a
+function log_dilation(a, to)
+  nv = nvars(a)
+  nd = div(nhvars(a), 2)
+  A = [TI.par(a.v[row], [Int(j == col) for j in 1:nv]) for row in 1:2*nd, col in 1:2*nd]
+  # A[row,col] lacks the terms whose product with the variable col is not in the TPSA
+  cut(t) = foldl(TI.cutdiff, 1:2*nd; init=t)
+  dets = [cut(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1])
+          for i in 1:nd, j in 1:nd]
+  deti = matinv(TI.scalar.(dets))
+  d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
+  for _ in 1:to # each iteration is correct to one more order in the parameters
+    res = [1 - sum(cut(dets[i,j]*d2[j]) for j in 1:nd) for i in 1:nd]
+    for i in 1:nd, j in 1:nd
+      d2[i] += deti[i,j]*res[j]
+    end
+  end
+  return [cut(log(d2[i])/2) for i in 1:nd]
+end
+
 # The factor h of the logarithm (0, h*v) of the unit quaternion q = (c, v) of TPSs: h = atan(|v|, c)/|v|,
 # without the square root of |v|² (which fails for |v| -> 0 on the orbit, n0 along ŷ). Each halving
 # q^(1/2) = (1 + q)/|1 + q| halves the angle (log q = 2 log q^(1/2)); then the series of atan(√t)/√t in
@@ -632,6 +654,9 @@ end
 # Returns the rotation map to put a in Courant Snyder form 
 # The phase advance can be acquired from this map by atan(r11,r22), etc etc
 # Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented
+# With damping, r also has the dilation that makes the 2x2 blocks of the linear part of a (for all
+# values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
+# dilations that depend on the amplitudes. log of the dilation is added to damp
 # With compute_r=Val(false), r is not computed and not in the result
 function factorise(
   a::DAMap;
@@ -715,8 +740,8 @@ function factorise(
       end
       setray!(canoniser.v, v_matrix=a_rot)
     end
-    a = a ∘ canoniser
-    fac = merge(_factorise(a), (; a=a))
+    a_cs = a ∘ canoniser
+    fac = merge(_factorise(a_cs), (; a=a_cs))
     return CR ? merge(fac, (; r=inv(canoniser))) : fac
   end
 
@@ -801,8 +826,21 @@ function factorise(
     if coast
       error("Canonization including damping and coasting beam is not supported")
     end
-    error("Nonlinear canonization including damping not implemented yet")
-    # See Github commit ae023593564e0ad6607b60b26b4b052c7fb0bba0 for preliminary implementation
+    logds = log_dilation(a, to)
+    for i in 1:div(nhv, 2)
+      logd = logds[i]
+      if !isnothing(damp)
+        TI.add!(damp[i], damp[i], logd)
+      end
+      # (commutes with the rotation)
+      for j in 2*i-1:2*i
+        TI.mul!(lin_canoniser.v[j], lin_canoniser.v[j], exp(TI.scalar(logd)))
+      end
+      TI.seti!(logd, 0, 0)
+      for j in 2*i-1:2*i
+        TI.add!(canoniserf.v[j], canoniserf.v[j], TI.muldiff(logd, j))
+      end
+    end
   end
 
   r_cs = lin_canoniser ∘ exp(canoniserf, id)
@@ -826,7 +864,10 @@ function factorise(
   id = one(b1)
 
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
-  hf =  zero(VectorField, b1)  # VectorField of tune shifts to keep for this particular order
+  # The tune shifts removed: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
+  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). With damping the hrₖ do not commute (dilations that depend 
+  # on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  phi2 = one(b1)
   for _ in 1:to
     h = log(b1)
     clear!(hr)
@@ -836,21 +877,33 @@ function factorise(
         is_tune_shift(j, ords, nhv) && TI.setm!(hr.v[j], v, mono)
       end
       TI.seti!(hr.v[j], 0, 0)
-      TI.add!(hf.v[j], hf.v[j], hr.v[j])
     end
     b1 = exp(-hr, b1)
+    phi2 = exp(hr, id) ∘ phi2
   end
-  phi2 = exp(hf, id)
   fac = merge(fac, (; a2=real(c ∘ b1 ∘ ci)))
   r_nonl = real(c ∘ phi2 ∘ ci)
   # (also needed for the phase of a coasting beam)
   r = CR || (coast && !isnothing(phase)) ? r_nonl ∘ inv(r_cs) : nothing
 
-  # Now need to update phase
-  if !isnothing(phase)
-    for i in 1:div(nhv, 2)
-      TI.add!(phase[i], phase[i], -TI.cutdiff(angle(TI.divdiff(phi2.v[2*i-1], 2*i-1))/(2*pi), 2*i-1))
+  # Now need to update phase and damp
+  # With damping phi2 also has a dilation that depends on the amplitudes. Both are functions of the
+  # amplitudes in the coordinates of the input a, which the dilation in r_cs changes
+  to_cs = damping ? ci ∘ inv(r_cs) ∘ c : nothing
+  for i in 1:div(nhv, 2)
+    isnothing(phase) && isnothing(damp) && break
+    rho = TI.divdiff(phi2.v[2*i-1], 2*i-1)
+    if damping
+      rho = rho ∘ to_cs
+      if !isnothing(damp)
+        TI.add!(damp[i], damp[i], -TI.cutdiff(real(log(rho)), 2*i-1))
+      end
     end
+    if !isnothing(phase)
+      TI.add!(phase[i], phase[i], -TI.cutdiff(angle(rho)/(2*pi), 2*i-1))
+    end
+  end
+  if !isnothing(phase)
     if coast
       TI.add!(phase[end], phase[end], real((ci ∘ r ∘ c).v[nt]))
       TI.seti!(phase[end], 0, nt)
