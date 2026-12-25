@@ -843,12 +843,17 @@ function factorise(
   ords = similar(a.v, Int) # monomial orders
   id = one(b1)
 
-  hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
-  # The tune shifts removed: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
+  # Each pass takes the logarithm h of b1 (a single Lie exponent) and removes its terms hr of the 
+  # form ζⱼ f(J, parameters) (is_tune_shift): b1 ∘ exp(-hr). At the end log(b1) has none of them.
+  # Removed in total: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
   # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). If a is not symplectic (damping) the hrₖ do not commute 
   # (dilations that depend on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  # Number of passes: hr₁ starts at order 3 (ζJ). A pass brings terms of this form back only by
+  # commutators of hr with at least two other terms of h, each of which raises the order by one or 
+  # more (b1 is the identity to first order). So hrₖ starts at order 2k+1, up to the order to
+  hr =  zero(VectorField, b1)
   phi2 = one(b1)
-  for _ in 1:to
+  for _ in 1:div(to-1, 2)
     h = log(b1)
     clear!(hr)
     for j in 1:nv
