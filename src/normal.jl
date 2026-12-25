@@ -65,7 +65,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   if np > 0
     M_hvars = jacobian(m, HVARS)  
     M_hparams = jacobian(m, HPARAMS)
-    A0_12 = -matinv(M_hvars-I)*M_hparams
+    A0_12 = -inv(M_hvars-I)*M_hparams
     setray!(a0.v, v_matrix=A0_12, v_matrix_offset=nv) # offset to parameters part
 
     # if we are coasting, then we need to include the effect of the variables on the time-like coordinate
@@ -104,7 +104,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   a1_inv_matrix = real(c_jacobian(m, HVARS)*transpose(E.vectors))
 
   a1 = one(m)
-  setray!(a1.v, v_matrix=matinv(a1_inv_matrix))
+  setray!(a1.v, v_matrix=inv(a1_inv_matrix))
 
   # Continue:
   a1i = one(m)
@@ -122,7 +122,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
   # 4: Nonlinear algorithm
   # order by order
   # check if tune shift and kill
-  R_inv = matinv(jacobian(m1, HVARS)) # R is diagonal matrix
+  R_inv = inv(jacobian(m1, HVARS)) # R is diagonal matrix
   ri = one(m1)
   setray!(ri.v, v_matrix=R_inv)
 
@@ -592,7 +592,7 @@ function equilibrium_moments(m::DAMap, a::DAMap=normal(m,1))
   C = c_jacobian(m, HVARS)
   CI = ci_jacobian(m, HVARS)
   A = jacobian(a, HVARS)
-  AI = matinv(A)
+  AI = inv(A)
   Λ = CI * AI * jacobian(m, HVARS) * A * C
   b = (CI*AI)*m.s*transpose(CI*AI)
 
@@ -677,7 +677,7 @@ function factorise(
       end
       #a_matrix = jacobian(a, VARS)*jacobian(canoniser, VARS)
       tmp = block_det(a, a_matrix) 
-      tmp2 = matinv(tmp)
+      tmp2 = inv(tmp)
 
       dampt = sqrt.(sum(tmp2, dims=2))
       Λi = double_diag(dampt)
