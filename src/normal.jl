@@ -791,8 +791,8 @@ Steps for `canonise >= 1`:
 2. For `canonise = 2`, in phasors: passes that each remove the terms zⱼ f(J) of the logarithm of
    what is left, `b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ)`. Later passes remove the terms of this form that
    commutators give: they start two orders higher in each pass (3, 5, ...), so (to-1)÷2 passes are
-   enough for the total order `to`. The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; if `a` is symplectic the hrₖ
-   commute and it is `exp(hr₁ + ... + hrₙ)`, otherwise it is not.
+   enough for the total order `to`. The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; if `a`
+   is symplectic the hrₖ commute and it is `exp(hr₁ + ... + hrₙ)`, otherwise it is not.
 3. The phases and dampings of `phi2`, as functions of the amplitudes in the coordinates of `a`.
 4. With spin (also for `canonise = 0`): `a ∘ g`, g the rotation of the spin around y by -2K,
    K = atan(q₂, q₀) on the orbit; for `canonise = 2` in phasors then Newton passes on the terms of
