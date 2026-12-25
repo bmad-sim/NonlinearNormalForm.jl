@@ -729,17 +729,18 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   coasting beam. The size of the modes is set by Σⱼ det(Aᵢⱼ) = 1 for each plane i, with the
   2x2 blocks Aᵢⱼ of A
 - `phase`: array to which the phases of `r` are added, in units of 2π: one per plane, and for a
-  coasting beam the slip last. Numbers for `canonise = 0`, else TPSs
+  coasting beam the slip last
 - `damp`: the same for the damping decrements, one per plane: minus the logarithms of the dilations
   of `r`, so positive for damping
 - `spin_phase`: the same for the phase ν of the spin part of `r`, the quaternion
   (cos(πν), 0, -sin(πν), 0): array of one element
 - `compute_r`: `Val(false)` to leave out `r`
 
-`phase`, `damp` and `spin_phase` are functions of the parameters, and for `canonise = 2` of the amplitudes.
-They are TPSs in the phasors (see `c_map`), where J₁ is the product of variables 1 and 2: the
-coefficient of J₁² is that of the monomial [2, 2, 0, 0, ...]. `phase` and `damp` are known to one
-order less than `a`.
+What is added to `phase`, `damp` and `spin_phase` is a number for `canonise = 0`, and a TPS for `1`
+(a function of the parameters) and `2` (also of the amplitudes): for these the arrays must have
+elements that are TPSs. They are in the phasors (see `c_map`), where J₁ is the product of variables
+1 and 2: the coefficient of J₁² is that of the monomial [2, 2, 0, 0, ...]. `phase` and `damp` are
+known to one order less than `a`.
 
 ### Example
 Tune and detuning with amplitude of a one-turn map `m` of one plane:
