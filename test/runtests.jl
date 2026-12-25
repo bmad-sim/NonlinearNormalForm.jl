@@ -266,6 +266,33 @@ end
   @test all(v -> abs(v'*S*v) < 1e-12, eachcol(F.vectors))
 end
 
+@testset "factorise: a0 as in FPP" begin
+  # Coasting beam with dispersion, a with a constant part (closed orbit): a0 has all of the timelike variable that depends
+  # only on δ, nothing of it is left for a1. FPP's c_full_factorise of the same a gives the numbers below
+  d = Descriptor(6, 3)
+  z = vars(d)
+  r(t, a, b) = (cos(t)*a + sin(t)*b, -sin(t)*a + cos(t)*b)
+  H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.1*z[6]*z[1]^2 + 0.3*z[1]*z[6] + 0.4*z[1]*z[6]^2 + 0.2*z[2]*z[6]^2 + 0.05*z[3]*z[6]^2
+  D(i) = TI.deriv(H, i)
+  kick = exp(VectorField(v=[-D(2), D(1), -D(4), D(3), -D(6)]), DAMap(v=z, nv=5))
+  a = normal(kick ∘ DAMap(v=[r(2pi*0.29, z[1], z[2])..., r(2pi*0.37, z[3], z[4])..., z[5]+0.1*z[6], z[6]], nv=5))
+  for x0 in (zeros(5), [0.3, 0.2, 0.1, -0.1, 0.0])
+    foreach(i -> TI.seti!(a.v[i], x0[i], 0), 1:5)
+    f = factorise(a)
+    δpart(t) = [TI.getm(t, [0, 0, 0, 0, 0, k]) for k in 0:3]
+    @test norm(δpart(f.a0.v[5]) - [0, 0.065094422003, 0.024025180558, 0]) < 1e-11
+    @test norm(δpart(f.a1.v[5])) < 1e-14
+    @test maximum(TI.norm_tps, (f.a0 ∘ f.a1 ∘ f.a2 - a).v[1:5]) < 1e-14
+  end
+  # The stochastic matrix is in a2 only (it was in a0 too, and twice in the product)
+  y = vars(Descriptor(4, 2))
+  s = [0.1 0.02 0 0; 0.02 0.3 0 0; 0 0 0.2 0; 0 0 0 0.05]
+  a = DAMap(v=[1.2*y[1], 0.3*y[1]+y[2]/1.2, y[3], y[4]+0.1*y[1]^2], nv=4, s=s)
+  f = factorise(a; damping=false)
+  @test iszero(f.a0.s) && iszero(f.a1.s)
+  @test norm((f.a0 ∘ f.a1 ∘ f.a2).s - s) < 1e-15
+end
+
 @testset "Comparison with FPP" begin
 
     tol = 1e-12
