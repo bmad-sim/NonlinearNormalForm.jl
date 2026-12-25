@@ -156,10 +156,12 @@ end
     z, o = zero(q1), one(q1)
     @test all(i->TI.getinit(z[i]) == TI.getinit(o[i]) == TI.getinit(q1[i]), 1:4)
     @test all(iszero, z) && isone(o.q0) && all(iszero, (o.q1, o.q2, o.q3))
-    # show: the components as the TPSA package shows a vector of TPSs
+    # show: the components as the TPSA package shows a vector of TPSs, without calling it a vector
     head = string(typeof(q1), " (q0, q1, q2, q3):\n")
-    @test sprint(show, MIME"text/plain"(), q1) == head*sprint(show, MIME"text/plain"(), collect(q1))
-    @test sprint(show, q1) == head*sprint(show, collect(q1))
+    for sh in (q -> sprint(show, MIME"text/plain"(), q), q -> sprint(show, q))
+      @test sh(q1) == head*split(sh(collect(q1)), '\n'; limit=2)[2]
+      @test !occursin("Vector", sh(q1)) && occursin("Descriptor", sh(q1))
+    end
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
