@@ -81,15 +81,26 @@ end
     @test norm(F*complex(m) - complex(F*m)) < tol
     @test norm(exp(F, complex(m)) - complex(exp(F, m))) < tol
 
-    # Generic quaternion methods against those for GTPSA
-    q1, q2 = m.q, Fs.q
-    q, qg = zero(q1), zero(q1)
+    # Quaternions of TPSs (with @FastTPSA) against the generic methods of ReferenceFrameRotations
+    q1 = Quaternion(1 + x[1], 0.2 + x[2], 0.3 + x[3]*k, -0.4 + x[4])
+    q2 = Quaternion(0.5 + x[3], -0.2 + x[1]^2, 0.7 + x[2], 0.1 + k)
+    rfr(f, args...) = invoke(f, Tuple{map(_->Quaternion, args)...}, args...)
+    same(a, b) = all(i->TI.norm_tps(a[i]-b[i]) < tol, 1:4)
+    q = zero(q1)
     NNF.mul!(q, q1, q2)
-    invoke(NNF.mul!, NTuple{3,Quaternion}, qg, q1, q2)
-    @test all(i->TI.norm_tps(q[i]-qg[i]) < tol, 1:4)
+    @test same(q, rfr(*, q1, q2)) && same(q1*q2, rfr(*, q1, q2))
     NNF.inv!(q, q1)
-    invoke(NNF.inv!, NTuple{2,Quaternion}, qg, q1)
-    @test all(i->TI.norm_tps(q[i]-qg[i]) < tol, 1:4)
+    @test same(q, rfr(inv, q1)) && same(inv(q1), rfr(inv, q1))
+    @test TI.norm_tps(norm(q1) - rfr(norm, q1)) < tol
+    # zero and one in the TPSA of the quaternion, not the current Descriptor
+    Descriptor(1, 1)
+    z, o = zero(q1), one(q1)
+    @test all(i->TI.getinit(z[i]) == TI.getinit(o[i]) == TI.getinit(q1[i]), 1:4)
+    @test all(iszero, z) && isone(o.q0) && all(iszero, (o.q1, o.q2, o.q3))
+    # show: the components as the TPSA package shows a vector of TPSs
+    head = string(typeof(q1), " (q0, q1, q2, q3):\n")
+    @test sprint(show, MIME"text/plain"(), q1) == head*sprint(show, MIME"text/plain"(), collect(q1))
+    @test sprint(show, q1) == head*sprint(show, collect(q1))
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
