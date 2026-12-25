@@ -634,14 +634,54 @@ function log_dilation(a, to)
   return d
 end
 
-# Returns the rotation map to put a in Courant Snyder form 
-# The phase advance can be acquired from this map by atan(r11,r22), etc etc
-# Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented
-# With damping, r also has the dilation that makes the 2x2 blocks of the linear part of a (for all
-# values of the parameters if canonise >= 1) satisfy Σⱼ det(Aᵢⱼ) = 1, and for canonise = 2 the
-# dilations that depend on the amplitudes. Minus the log of the dilation of r is added to damp (the
-# damping decrement)
-# With compute_r=Val(false), r is not computed and not in the result
+"""
+    factorise(a::DAMap; canonise=-1, phase=nothing, damping=!isnothing(a.s), damp=nothing, compute_r=Val(true))
+
+Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 ∘ a2 ∘ r`. Returns
+`(; as, a0, a1, a2, a, r)`, where the returned `a` is the canonised map `as ∘ a0 ∘ a1 ∘ a2`:
+
+- `as`: the spin part (only with spin)
+- `a0`: the translation to the fixed point, which depends on the parameters
+- `a1`: the part linear in the variables, which depends on the parameters
+- `a2`: the nonlinear part
+- `r`: what is removed from `a`: a rotation of each plane, with damping also a dilation. In
+  phasors ζⱼ is multiplied by a function of the amplitudes J and the parameters, so the
+  canonised map normalises too
+
+### Keyword arguments
+- `canonise`: which `r` is removed
+  - `-1`: none, `r` is the identity
+  - `0`:  a constant rotation, so that the linear part A of `a` has A₁₂ = A₃₄ = ... = 0
+    (Courant-Snyder). For a coasting beam also the linear slip
+  - `1`:  the same for all values of the parameters
+  - `2`:  also the rotations that depend on the amplitudes: the logarithm of `a2` (a single Lie
+    exponent) has in phasors no terms ζⱼ f(J), as in FPP. The orbital part of the canonised
+    map is then the same for any normalising map `a` of a one-turn map
+- `damping`: also remove dilations. Needed if the one-turn map is damped, not possible for a
+  coasting beam. The size of the modes is set by Σⱼ det(Aᵢⱼ) = 1 for each plane i, with the
+  2x2 blocks Aᵢⱼ of A
+- `phase`: array to which the phases of `r` are added, in units of 2π: one per plane, and for a
+  coasting beam the slip last. Numbers for `canonise = 0`, else TPSs
+- `damp`: the same for the damping decrements, one per plane: minus the logarithms of the dilations
+  of `r`, so positive for damping
+- `compute_r`: `Val(false)` to leave out `r`
+
+`phase` and `damp` are functions of the parameters, and for `canonise = 2` of the amplitudes.
+They are TPSs in the phasors (see `c_map`), where J₁ is the product of variables 1 and 2: the
+coefficient of J₁² is that of the monomial [2, 2, 0, 0, ...]. They are known to one order less
+than `a`.
+
+### Example
+Tune and detuning with amplitude of a one-turn map `m` of one plane:
+```julia
+using TPSAInterface: TPSAInterface as TI
+a = factorise(normal(m); canonise=2).a
+tune = [zero(a.v[1])]
+f = factorise(m ∘ a; canonise=2, phase=tune) # f.a is a again: one turn only changes r
+TI.scalar(tune[1])       # tune
+TI.getm(tune[1], [1, 1]) # its derivative with respect to J
+```
+"""
 function factorise(
   a::DAMap;
   canonise::Integer=-1, # 0 = fully linear, 1 = linear w parameters, 2 = fully nonlinear
@@ -731,7 +771,7 @@ function factorise(
 
   # canonise >= 1:
 
-  # 1) COMPUTE r_cs INCLUDING NONLINEAR PARAMETER DEPENDENCE!
+  # 1) The rotation r_cs of the linear part, for all values of the parameters
   to = totalord(a)
   # For nonlinear case we have to exponentiate to ensure symplecticity
   id = one(a)
@@ -778,6 +818,11 @@ function factorise(
     # so for time like variable we have 
     # -\partial_\delta  (mu_x(delta)(x^2+px^2) + mu_y(delta)(y^2+py^2))
     # = -dmu_x/ddelta*(x^2+px^2) - dmu_y/ddelta(y^2+py^2)
+    # Truncation: the terms x²p, px²p of the time-like variable (p a monomial of δ and the parameters)
+    # lack the terms of dmu/ddelta of one order more in δ, if p*δ*x is not in the TPSA. What is missing
+    # is a function of the amplitudes and δ, which commutes with the normal form, so conjugations 
+    # with a are right (cutting these terms would not be). The slip for canonise = 2 lacks the same 
+    # terms. To have them, give δ one order more
     for i in 1:div(nhv, 2)
       TI.deriv!(tmp1, canoniserf.v[2*i-1], ndpt)
       TI.muldiff!(tmp2, tmp1, 2*i)
@@ -838,7 +883,7 @@ function factorise(
     error("`canonise` keyword argument to `factorise` must be an integer between -1 and 2")
   end
 
-  # 2) FULLY NONLINEAR PART TO REMOVE ROTATION GENERATORS
+  # 2) canonise = 2: the rotations that depend on the amplitudes
   # Go into phasor basis (the spin part of all these maps is 1: without it):
   a2 = DAMap(fac.a2.v0, fac.a2.v, nothing, fac.a2.s)
   c = c_map(a2)
@@ -879,7 +924,7 @@ function factorise(
   # (also needed for the phase of a coasting beam)
   r = CR || (coast && !isnothing(phase)) ? r_nonl ∘ inv(r_cs) : nothing
 
-  # Now need to update phase and damp
+  # 3) The phases and dampings of phi2
   # With damping phi2 also has a dilation that depends on the amplitudes. Both are functions of the
   # amplitudes in the coordinates of the input a, which the dilation in r_cs changes
   to_cs = damping ? ci ∘ inv(DAMap(r_cs.v0, r_cs.v, nothing, r_cs.s)) ∘ c : nothing
