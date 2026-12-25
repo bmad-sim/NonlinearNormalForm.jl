@@ -171,9 +171,11 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     end
     
     an = exp(F, an) # = an ∘ ant, with ant = exp(F,id)
-    # The map is only needed for the next order, and for the spin
-    if i != to || !isnothing(m.q)
+    # The kernel is only needed for the next order, the map also for the spin
+    if i != to
       keri = keri ∘ exp(-Fker, id) # inverse of exp(Fker,id) ∘ ker
+    end
+    if i != to || !isnothing(m.q)
       m1 = exp(-F, id) ∘ exp(F, m1) # = inv(ant) ∘ m1 ∘ ant
     end
   end
@@ -195,8 +197,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     n0 = norm(n0) < 1e-14 ? one.(n0) .* SA[0, 1, 0] : n0/norm(n0)
     # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (or along z,
     # then x, if it is nearly horizontal: not by the sign of a rounding error)
-    k = findfirst(i -> abs(n0[i]) > 0.1, SA[2, 3, 1])
-    if n0[SA[2, 3, 1][k]] < 0
+    if n0[abs(n0[2]) > 0.1 ? 2 : abs(n0[3]) > 0.1 ? 3 : 1] < 0
       n0 = -n0
     end
     alpha = acos(n0[2])
@@ -341,6 +342,12 @@ function factorise_a0(a)
   add!(a0, a0, I)
   return a0
 end
+
+# m without its spin part, and m with the spin part 1 of the type of q (none if q is nothing). Both
+# with the TPSs of m, not copies
+_orbital(m::DAMap) = DAMap(m.v0, m.v, nothing, m.s)
+_unit_spin(m::DAMap, q::Quaternion) = DAMap(m.v0, m.v, one(q), m.s)
+_unit_spin(m::DAMap, ::Nothing) = m
 
 # to get dbeta/ddelta, first go to fully nonlinear parameter dependent fixed point
 # then calculate lattice functions. Lattice functions will be TPSA and then you
@@ -890,10 +897,10 @@ function factorise(
   end
 
   # 2) canonise = 2: the nonlinear factors of the form of the normal form (step 2)
-  # Go into phasor basis:
-  c = c_map(r_cs)
-  ci = ci_map(r_cs)
-  b1 = ci ∘ fac.a2 ∘ c
+  # Go into phasor basis (the spin part of all these maps is 1: without it):
+  c = c_map(_orbital(r_cs))
+  ci = ci_map(_orbital(r_cs))
+  b1 = ci ∘ _orbital(fac.a2) ∘ c
 
   ords = similar(a.v, Int) # monomial orders
   id = one(b1)
@@ -916,15 +923,16 @@ function factorise(
     b1 = exp(-hr, b1)
     phi2 = exp(hr, id) ∘ phi2
   end
-  fac = merge(fac, (; a2=real(c ∘ b1 ∘ ci)))
-  r_nonl = real(c ∘ phi2 ∘ ci)
+  # (with the spin part 1 again)
+  fac = merge(fac, (; a2=_unit_spin(real(c ∘ b1 ∘ ci), a.q)))
+  r_nonl = _unit_spin(real(c ∘ phi2 ∘ ci), a.q)
   # (also needed for the phase of a coasting beam)
   r = CR || (coast && !isnothing(phase)) ? r_nonl ∘ inv(r_cs) : nothing
 
   # 3) The phases and dampings of phi2 (step 3)
   # With damping phi2 also has a dilation that depends on the amplitudes. Both are functions of the
   # amplitudes in the coordinates of the input a, which the dilation in r_cs changes
-  to_cs = damping ? ci ∘ inv(r_cs) ∘ c : nothing
+  to_cs = damping ? ci ∘ inv(_orbital(r_cs)) ∘ c : nothing
   for i in 1:div(nhv, 2)
     isnothing(phase) && isnothing(damp) && break
     rho = TI.divdiff(phi2.v[2*i-1], 2*i-1)
@@ -940,7 +948,7 @@ function factorise(
   end
   if !isnothing(phase)
     if coast
-      TI.add!(phase[end], phase[end], real((ci ∘ r ∘ c).v[nt]))
+      TI.add!(phase[end], phase[end], real((ci ∘ _orbital(r) ∘ c).v[nt]))
       TI.seti!(phase[end], 0, nt)
     end
   end
