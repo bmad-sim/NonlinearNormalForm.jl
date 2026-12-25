@@ -14,6 +14,10 @@ include("readfpp.jl")
     # the keyword init is the previous name of tpsa
     @test DAMap(m1; init=d).v == DAMap(m1; tpsa=d).v == m1.v
     @test DAMap(init=d, nv=1, np=1, v=[x1]).v == DAMap(tpsa=d, nv=1, np=1, v=[x1]).v
+    # (from a matrix of numbers the TPSA cannot be inferred: init is its only source)
+    @test DAMap(init=d, nv=1, np=1, v_matrix=[2.0;;]).v == DAMap(tpsa=d, nv=1, np=1, v_matrix=[2.0;;]).v
+    @test VectorField(init=d, v=[x1]).v == VectorField(tpsa=d, v=[x1]).v
+    @test VectorField(VectorField(v=[x1]); init=d).v == VectorField(VectorField(v=[x1]); tpsa=d).v
 
     mt1 = TPSAMap(m1)
     mt2 = TPSAMap(m2)
