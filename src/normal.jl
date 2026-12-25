@@ -326,13 +326,6 @@ function factorise_a0(a)
   return a0
 end
 
-# The spin part of a: (I, a.q ∘ inv(a).v)
-function _as(a)
-  as = one(a)
-  TI.compose!(as.q, a.q, inv(a, do_spin=false).v)
-  return as
-end
-
 # to get dbeta/ddelta, first go to fully nonlinear parameter dependent fixed point
 # then calculate lattice functions. Lattice functions will be TPSA and then you
 # can extract dbeta/ddelta
@@ -343,7 +336,8 @@ function _factorise(a, ::Val{AS}=Val{true}()) where {AS}
   coast = iscoasting(a)
 
   if AS && !isnothing(a.q)
-    as = _as(a)
+    as = one(a)
+    TI.compose!(as.q, a.q, inv(a, do_spin=false).v)
   end
 
   a0 = factorise_a0(a)
@@ -651,7 +645,8 @@ end
 # On the orbit this is the shortest rotation of ŷ to n0, which is not defined for n0 = -ŷ (q₀ = q₂ = 0).
 #
 # r becomes inv(g) ∘ r. Its spin part is a function of the amplitudes of the input a, which r changes
-# with damping: K ∘ r, with r in phasors the product of the maps to_canonical (canonise = 2).
+# with damping: K ∘ r. For canonise = 2, c and ci are the maps from and to phasors, and r in phasors is
+# the product of the maps to_canonical.
 #
 # The conjugations of ŷ, x̂ and ẑ with the spin part are the invariant frame field n, l and m:
 # one-turn periodic functions of phase space (and the parameters). The canonisation chooses l and m.
@@ -659,7 +654,7 @@ end
 # and m0 = m at the start, they are l0 = cos(2πν) l + sin(2πν) m and m0 = -sin(2πν) l + cos(2πν) m
 # on the orbit, ν the spin phase advance from the start (spin_phase of the factorisation of the map
 # from the start ∘ a)
-function _canonise_spin!(a, r, canonise, spin_phase, to_canonical=())
+function _canonise_spin!(a, r, canonise, spin_phase, c=nothing, ci=nothing, to_canonical=())
   nv = nvars(a)
   nhv = nhvars(a)
   q = a.q
@@ -674,14 +669,11 @@ function _canonise_spin!(a, r, canonise, spin_phase, to_canonical=())
     K = atan(TI.par(q.q2, orbit), TI.par(q.q0, orbit))
     Kr = Kphase = K
   else
-    ci = ci_map(a)
-    ords = similar(a.v, Int)
-    q0, q2 = SA[q.q0, q.q2] ∘ c_map(a)
+    q0, q2 = SA[q.q0, q.q2] ∘ c
     P0, P2 = zero(q.q0), zero(q.q0)
     for (P, t) in ((P0, q0), (P2, q2))
       TI.foreach_term(t) do mono, v
-        ords .= mono
-        is_tune_shift(1, ords, nhv, true) && (nv == nhv || ords[nv] == 0) && TI.setm!(P, real(v), mono)
+        is_tune_shift(1, mono, nhv, true) && (nv == nhv || mono[nv] == 0) && TI.setm!(P, real(v), mono)
       end
     end
     Kphase = complex(atan(P2, P0))
@@ -693,18 +685,17 @@ function _canonise_spin!(a, r, canonise, spin_phase, to_canonical=())
     Kphase = real(Kphase)
   end
   C, S = cos(K), sin(K)
-  TI.@FastTPSA begin # a.q * (C, 0, -S, 0)
-    q0 = q.q0*C + q.q2*S
-    q1 = q.q1*C + q.q3*S
-    q2 = q.q2*C - q.q0*S
-    q3 = q.q3*C - q.q1*S
+  t = zero(q.q0)
+  for (u, w) in ((q.q0, q.q2), (q.q1, q.q3)) # a.q * (C, 0, -S, 0)
+    TI.@FastTPSA! t = u*C + w*S
+    TI.@FastTPSA! w = w*C - u*S
+    TI.copy!(u, t)
   end
-  setquat!(a.q, q=Quaternion(q0, q1, q2, q3))
   if !isnothing(r) # (the spin part of r is 1 before)
     setquat!(r.q, q=Quaternion(cos(Kr), zero(Kr), sin(Kr), zero(Kr)))
   end
   if !isnothing(spin_phase)
-    spin_phase[1] -= Kphase/pi
+    TI.@FastTPSA! spin_phase[1] = spin_phase[1] - Kphase/pi
   end
   return a
 end
@@ -1035,8 +1026,10 @@ function factorise(
   # 4) The spin
   a_c = a_cs ∘ inv(r_nonl)
   if spin
-    _canonise_spin!(a_c, CR ? r : nothing, canonise, spin_phase, damping ? (phi2, to_cs) : (phi2,))
-    fac = merge((; as=_as(a_c)), fac) # (first, as from _factorise)
+    _canonise_spin!(a_c, CR ? r : nothing, canonise, spin_phase, c, ci, damping ? (phi2, to_cs) : (phi2,))
+    as = one(a_c)
+    TI.compose!(as.q, a_c.q, inv(a_c, do_spin=false).v)
+    fac = merge((; as=as), fac) # (first, as from _factorise)
   end
   fac = merge(fac, (; a=a_c))
   return CR ? merge(fac, (; r=r)) : fac
