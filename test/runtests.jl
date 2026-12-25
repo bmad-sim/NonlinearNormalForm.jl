@@ -324,7 +324,7 @@ end
       @test dif((spin ? f.as ∘ f.a0 : f.a0) ∘ f.a1 ∘ f.a2, f.a, T) < tol
       @test factors(f, nv, nhv, T) < tol
       @test factors((; a0=f.a, a1=f.a, a2=f.a), nv, nhv, T) > 1e-2 # (control)
-      # r commutes with the normal form, and the canonised a normalises
+      # r has the form of the normal form, and the canonised a normalises
       @test shape(inv(c) ∘ f.r ∘ c, nv, nhv, T) < tol
       Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
       @test shape(Ra, nv, nhv, T) < tol
