@@ -311,28 +311,17 @@ function factorise_a0(a)
     ndpt = nv+1
     t1 = zero(a0.v[nt])
     t2 = zero(t1)
-    x0 = getscalar(a)
     # set the timelike variable so poisson bracket does not change:
-    # for the fixed point (dx, dpx, ...)(δ) that is L = Σ (∂dx/∂δ*px - ∂dpx/∂δ*x), linear in the
-    # variables. The exponential of the vector field (dx, dpx, ..., L) adds L, and L at the 
-    # scalar part of the fixed point, to the timelike variable
+    # for the fixed point (dx, dpx, ...)(δ) add L = Σ (∂dx/∂δ*px - ∂dpx/∂δ*x), linear in the variables
     for i in 1:div(nhv, 2)
       TI.deriv!(t1, a0.v[2*i-1], ndpt)
       TI.muldiff!(t2, t1, 2*i)
-      TI.add!(a0.v[nt], a0.v[nt], t2)
-      TI.mul!(t2, t1, x0[2*i])
       TI.add!(a0.v[nt], a0.v[nt], t2)
 
       TI.deriv!(t1, a0.v[2*i], ndpt)
       TI.muldiff!(t2, t1, 2*i-1)
       TI.sub!(a0.v[nt], a0.v[nt], t2)
-      TI.mul!(t2, t1, x0[2*i-1])
-      TI.sub!(a0.v[nt], a0.v[nt], t2)
     end
-    # Need to reset the scalar part:
-    TI.seti!(a0.v[nt], x0[nt], 0)
-  elseif !isnothing(a.s)
-    a0.s .= a.s
   end
   add!(a0, a0, I)
   return a0
