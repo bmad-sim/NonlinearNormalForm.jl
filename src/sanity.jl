@@ -56,7 +56,7 @@ end
 
   if internal_promotion
     outxtype = promote_type(xtypes..., eltypes...)
-    eltype(m.v) == outxtype || error("Output $(typeof(m)) orbital ray type $(eltype(m.v)) must be $xtype")
+    eltype(m.v) == outxtype || error("Output $(typeof(m)) orbital ray type $(eltype(m.v)) must be $outxtype")
   else
     all(t->t==eltype(m.v), xtypes) || error("All orbital ray eltypes must be the same (output eltype is $(eltype(m.v)))")
   end
