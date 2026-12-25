@@ -261,15 +261,19 @@ end
     n0y(a) = TI.scalar(frame(a)[2][2])
     @test n0y(a) > 0.1 && (!flat || n0y(a) ≈ 1)
     @test (n0y(m1 ∘ a) < -0.1) == snake
+    for canonise in (0, 1, 2) # n0 = -ŷ: the canonisation of the spin is not defined
+      @test_throws "not defined" factorise(DAMap(v=a.v[1:nv], q=[0, 1, 0, 0], nv=nv); canonise=canonise)
+    end
     for canonise in (1, 2)
+      snake && flat && break # (n0 = -ŷ at the end of m1)
       # around the ring: a1 = canonised m1 ∘ a at the end of m1, then m2 ∘ a1; the spin phase
       # advances add up to the spin tune, and canonise = 2 is back at the canonised a
-      nu, nu1, nu2 = zero(m.v[1]), zero(m.v[1]), zero(m.v[1])
+      nu, nu1, nu2 = [zero(m.v[1])], [zero(m.v[1])], [zero(m.v[1])]
       f = factorise(a; canonise=canonise)
       factorise(m ∘ f.a; canonise=canonise, spin_phase=nu)
       a1 = factorise(m1 ∘ f.a; canonise=canonise, spin_phase=nu1).a
       f2 = factorise(m2 ∘ a1; canonise=canonise, spin_phase=nu2)
-      dnu = nu1 + nu2 - nu
+      dnu = nu1[1] + nu2[1] - nu[1]
       @test abs(rem(TI.scalar(dnu), 1, RoundNearest)) < tol
       @test TI.norm_tps(dnu - TI.scalar(dnu)) < tol
       @test canonise == 1 || sum(i -> TI.norm_tps(f2.a.q[i] - f.a.q[i]), 1:4) < 1e-9 # (q up to 1e3)
@@ -279,7 +283,7 @@ end
       l, n, mv = frame(f.a)
       l1, n1, m1v = frame(a1)
       Q1 = orbitq(m1 ∘ NNF.factorise_a0(f.a))
-      c1, s1 = cos(2*pi*TI.par(nu1, zeros(Int, nv))), sin(2*pi*TI.par(nu1, zeros(Int, nv)))
+      c1, s1 = cos(2*pi*TI.par(nu1[1], zeros(Int, nv))), sin(2*pi*TI.par(nu1[1], zeros(Int, nv)))
       @test dif(rotate(Q1, n), n1) < tol
       @test dif(rotate(Q1, l), c1 .* l1 .+ s1 .* m1v) < tol
       @test dif(rotate(Q1, mv), -s1 .* l1 .+ c1 .* m1v) < tol
@@ -299,23 +303,24 @@ end
       end
     end
 
-    # Where n0 is horizontal the canonisation does not depend on the sign of a tiny n0y (it switches
-    # at n0y = -1/2, where it jumps: control)
+    # The canonisation is continuous in n0, also where n0 is horizontal or points down
     n1 = frame(a)[2]
     tilted(n0y) = begin # a rotated so that n0 is along x, with the given n0y
       e = TI.scalar.(n1); t = [sqrt(1 - n0y^2), n0y, 0]
       c, w = 1 + sum(e .* t), [e[2]*t[3] - e[3]*t[2], e[3]*t[1] - e[1]*t[3], e[1]*t[2] - e[2]*t[1]]
       rot = DAMap(v=[TI.mono(d, i) for i in 1:nv], q=[c; w] ./ sqrt(c^2 + sum(abs2, w)) .+ 0*TI.mono(d, 1), nv=nv)
-      nu = zero(m.v[1])
+      nu = [zero(m.v[1])]
       f = factorise(rot ∘ a; canonise=2, spin_phase=nu)
-      ([TI.scalar.(e) for e in frame(f.a)], TI.scalar(nu))
+      ([TI.scalar.(e) for e in frame(f.a)], TI.scalar(nu[1]))
     end
     function jump(h1, h2)
       (f1, nu1), (f2, nu2) = tilted(h1), tilted(h2)
       return maximum(norm.(f1 .- f2)), abs(nu1 - nu2)
     end
-    @test maximum(jump(1e-10, -1e-10)) < 1e-8
-    @test maximum(jump(-0.5 + 1e-10, -0.5 - 1e-10)) > 0.1
+    for n0y in (0, -0.5, -0.9)
+      @test maximum(jump(n0y + 1e-10, n0y - 1e-10)) < 1e-8
+    end
+    @test maximum(jump(-0.4, -0.6)) > 0.1 # (control)
 
     flat && continue
     # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
@@ -338,13 +343,46 @@ end
     nup = [0.0]
     factorise(mp ∘ fp.a; canonise=0, spin_phase=nup)
     f = factorise(a; canonise=1)
-    nu = zero(m.v[1])
+    nu = [zero(m.v[1])]
     factorise(m ∘ f.a; canonise=1, spin_phase=nu)
     at_p(t) = TI.scalar(t ∘ DAMap(v=[z[1:nv]; p .+ 0*z[1]], nv=nv, q=[1, 0, 0, 0]))
     @test norm(reduce(vcat, frame(fp.a)) .- at_p.(reduce(vcat, frame(f.a)))) < 1e-14
     @test norm(reduce(vcat, frame(fp.a)) .- TI.scalar.(reduce(vcat, frame(f.a)))) > 1e-4
-    @test abs(rem(nup[1] - at_p(nu), 1, RoundNearest)) < 1e-14
-    @test abs(rem(nup[1] - TI.scalar(nu), 1, RoundNearest)) > 1e-4
+    @test abs(rem(nup[1] - at_p(nu[1]), 1, RoundNearest)) < 1e-14
+    @test abs(rem(nup[1] - TI.scalar(nu[1]), 1, RoundNearest)) > 1e-4
+  end
+
+  # Against FPP (c_normal and c_full_canonise, one plane, with and without damping): the canonised
+  # spin part and the terms 1, J, J² of the spin tune. (With damping the spin tune is from FPP's
+  # inv(a) ∘ m ∘ a: the nu_spin it returns has another term in J², 8.4e-6)
+  for (alpha, q0, q2, tune) in
+      ((0.0, [0.9287841915, -0.0169678559, 0.0023018118, -0.0044945501],
+        [0, -0.0128530312, -0.0134321788, 0.0128530312], [-0.1703478583, 0.0035259637, 0.0008403542]),
+       (0.05, [0.9287841915, -0.0171488928, 0.0021202113, -0.0050423787],
+        [0, -0.0125067246, -0.0151654244, 0.0125067246], [-0.1703478583, 0.0041833640, -0.0001808716]))
+    x, p = vars(Descriptor(2, 5))
+    k = p + 0.4*x^2 + 0.3*x^3
+    n = (0.21 + 0.2*x, 0.43 + 0.3*p + 0.1*x^2, 0.35 + 0.1*p)
+    s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
+    m = DAMap(v=[x, p*exp(-2*alpha*x^2)], q=[1, 0, 0, 0], nv=2) ∘ 
+        DAMap(v=exp(-alpha)*[cospi(0.58)*x + sinpi(0.58)*k, cospi(0.58)*k - sinpi(0.58)*x], q=[s, s*n[1], s*n[2], s*n[3]], nv=2)
+    a = factorise(normal(m); canonise=2, damping=true).a
+    coefs(t) = [TI.getm(t, o) for o in ([0, 0], [2, 0], [1, 1], [0, 2])]
+    @test norm(coefs(a.q.q0) - q0) < 1e-9
+    @test norm(coefs(a.q.q2) - q2) < 1e-9
+    c = c_map(m)
+    R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
+    for damping in (true, false) # (without the keyword the dilations of the amplitudes are removed too)
+      nu = [zero(x)]
+      f = factorise(m ∘ a; canonise=2, damping=damping, spin_phase=nu)
+      @test norm([TI.getm(nu[1], [i, i]) for i in 0:2] - tune) < 1e-9
+      # the spin tune is that of inv(a) ∘ m ∘ a and of r in all terms, and the canonised a is the same
+      @test TI.norm_tps(complex(nu[1]) + atan(R.q.q2/R.q.q0)/pi) < tol
+      r = inv(c) ∘ f.r ∘ c
+      @test TI.norm_tps(complex(nu[1]) + atan(r.q.q2/r.q.q0)/pi) < tol
+      @test norm(f.a ∘ f.r - m ∘ a) < tol
+      @test !damping || norm(f.a - a) < tol
+    end
   end
 end
 

@@ -641,94 +641,73 @@ function log_dilation(a, to)
   return d
 end
 
-# The canonisation of the spin in factorise: a ∘ g with g = (I, exp(-K ŷ)),
-# exp(-K ŷ) = (cos K, 0, -sin K, 0), a rotation around y (it commutes with the normal form without damping), K a
-# function of the parameters (canonise >= 1) and the amplitudes (2). Changes a to a ∘ g and r (if not
-# nothing) to inv(g) ∘ r, and adds the spin phase -K/π to spin_phase.
-# The shortest rotation of ŷ to n0 is undefined for n0 = -ŷ (e.g. behind a Siberian snake). Where n0
-# points down (n0y < -1/2, away from both n0 = -ŷ and horizontal n0, common in spin rotators) the
-# rotation is the half turn around x (ŷ to -ŷ) and then the shortest one of -ŷ to n0: a without the
-# half turn is canonised, which reverses the sign of K. l, m and the spin phase (below) jump where
-# n0y crosses -1/2, n and the spin tune do not depend on it.
+# The canonisation of the spin in factorise: a ∘ g with g = (I, (cos K, 0, -sin K, 0)), a rotation of
+# the spin around y. K depends only on the parameters (canonise >= 1) and the amplitudes (2), so 
+# a ∘ g normalises too.
+# The rule is FPP's (c_remove_y_rot): q₂ of the spin part has no such terms afterwards. Let P be the 
+# part of a TPS (in phasors) that depends only on the amplitudes and the parameters. g changes q₂ to 
+# q₂ cos K - q₀ sin K. Its part P is P(q₂) cos K - P(q₀) sin K, because a product with a function of the
+# amplitudes and the parameters mixes no other terms into P. It is 0 for K = atan(P(q₂), P(q₀)).
+# On the orbit this is the shortest rotation of ŷ to n0, which is not defined for n0 = -ŷ (q₀ = q₂ = 0).
+#
+# r becomes inv(g) ∘ r. Its spin part is a function of the amplitudes of the input a, which r changes
+# with damping: K ∘ r, with r in phasors the product of the maps to_canonical (canonise = 2).
+#
 # The conjugations of ŷ, x̂ and ẑ with the spin part are the invariant frame field n, l and m:
 # one-turn periodic functions of phase space (and the parameters). The canonisation chooses l and m.
 # l0 and m0 exist only on the closed orbit and are not periodic: transported by the spin from l0 = l
 # and m0 = m at the start, they are l0 = cos(2πν) l + sin(2πν) m and m0 = -sin(2πν) l + cos(2πν) m
 # on the orbit, ν the spin phase advance from the start (spin_phase of the factorisation of the map
 # from the start ∘ a)
-function _canonise_spin!(a, r, canonise, spin_phase)
+function _canonise_spin!(a, r, canonise, spin_phase, to_canonical=())
   nv = nvars(a)
   nhv = nhvars(a)
-  down = real(TI.scalar(a.q.q0))^2 + real(TI.scalar(a.q.q2))^2 < 1/4 # ((1 + n0y)/2)
-  # (g and the half turn are the identity in the orbital part: only quaternions are multiplied)
-  q = down ? Quaternion(a.q.q1, -a.q.q0, -a.q.q3, a.q.q2) : a.q # a.q * (0, -1, 0, 0)
-  # 1) On the orbit (the variables at 0) the y component of the logarithm of the spin part vanishes
-  # with q₂ (a rotation of ŷ to n0 around an axis in the x-z plane): K = atan(q₂, q₀) there, exactly
+  q = a.q
+  if iszero(TI.scalar(q.q0)) && iszero(TI.scalar(q.q2))
+    error("n0 points exactly down on the closed orbit: the canonisation of the spin is not defined")
+  end
   if canonise == 0
     K = atan(real(TI.scalar(q.q2)), real(TI.scalar(q.q0)))
-  else
+    Kr = Kphase = K
+  elseif canonise == 1
     ords = zeros(Int, nv)
     K = atan(TI.par(q.q2, ords), TI.par(q.q0, ords))
-  end
-  Kphase = K
-  if canonise == 2
-    # 2) In phasors, the terms of the amplitudes (and the parameters) of the y component of the
-    # logarithm: Newton passes with the derivative D₀ with respect to K at 0, each right to one more
-    # order. With the spin part (q₀, v) at 0 (q₂ = 0 now): D₀ = α cot(α), α = atan(|v|, q₀)
-    q = _rotate_y(q, cos(K), -sin(K))
-    qp = Quaternion((SA[q.q0, q.q1, q.q2, q.q3] ∘ c_map(a))...) # in phasors
-    q0 = real(TI.scalar(qp.q0))
-    v = sqrt(real(TI.scalar(qp.q1))^2 + real(TI.scalar(qp.q3))^2)
-    D0 = v == 0 ? 1.0 : atan(v, q0)*q0/v
-    Kp = zero(qp.q0)
-    dK = zero(Kp)
-    mords = similar(a.v, Int)
-    for _ in 1:totalord(a)
-      Y = qp.q2*_log_quaternion_factor(qp)
-      TI.clear!(dK)
-      TI.foreach_term(Y) do mono, val
-        mords .= mono
-        if is_tune_shift(1, mords, nhv, true) && (nv == nhv || mords[nv] == 0)
-          TI.setm!(dK, val/D0, mono)
-        end
+    Kr = Kphase = K
+  else
+    ci = ci_map(a)
+    ords = similar(a.v, Int)
+    q0, q2 = SA[q.q0, q.q2] ∘ c_map(a)
+    P0, P2 = zero(q.q0), zero(q.q0)
+    for (P, t) in ((P0, q0), (P2, q2))
+      TI.foreach_term(t) do mono, v
+        ords .= mono
+        is_tune_shift(1, ords, nhv, true) && (nv == nhv || ords[nv] == 0) && TI.setm!(P, real(v), mono)
       end
-      TI.add!(Kp, Kp, dK)
-      qp = _rotate_y(qp, cos(dK), -sin(dK)) # (rotations around y commute)
     end
-    K = K + real(Kp ∘ ci_map(a))
-    Kphase = Kphase + real(Kp) # (in the phasors, as the phases)
-  end
-  if down
-    K = -K
-    Kphase = -Kphase
-  end
-  if spin_phase isa AbstractVector
-    spin_phase[1] -= Kphase/pi
-  elseif !isnothing(spin_phase)
-    TI.add!(spin_phase, spin_phase, -Kphase/pi)
+    Kphase = complex(atan(P2, P0))
+    K = real(Kphase ∘ ci)
+    for m in to_canonical
+      Kphase = Kphase ∘ m
+    end
+    Kr = isnothing(r) ? K : real(Kphase ∘ ci)
+    Kphase = real(Kphase)
   end
   C, S = cos(K), sin(K)
-  setquat!(a.q, q=_rotate_y(a.q, C, -S)) # a ∘ g
-  if !isnothing(r) # inv(g) ∘ r, the spin part of r is 1 before
-    if canonise == 2 # (parameters alone are not changed by r)
-      C, S = SA[C, S] ∘ r
-    end
-    setquat!(r.q, q=Quaternion(C, zero(C), S, zero(C)))
+  TI.@FastTPSA begin # a.q * (C, 0, -S, 0)
+    q0 = q.q0*C + q.q2*S
+    q1 = q.q1*C + q.q3*S
+    q2 = q.q2*C - q.q0*S
+    q3 = q.q3*C - q.q1*S
+  end
+  setquat!(a.q, q=Quaternion(q0, q1, q2, q3))
+  if !isnothing(r) # (the spin part of r is 1 before)
+    setquat!(r.q, q=Quaternion(cos(Kr), zero(Kr), sin(Kr), zero(Kr)))
+  end
+  if !isnothing(spin_phase)
+    spin_phase[1] -= Kphase/pi
   end
   return a
 end
-
-# q * (C, 0, S, 0)
-function _rotate_y(q, C, S)
-  TI.@FastTPSA begin
-    q0 = q.q0*C - q.q2*S
-    q1 = q.q1*C - q.q3*S
-    q2 = q.q2*C + q.q0*S
-    q3 = q.q3*C + q.q1*S
-  end
-  return Quaternion(q0, q1, q2, q3)
-end
-
 
 """
     factorise(a::DAMap; canonise=-1, phase=nothing, damping=!isnothing(a.s), damp=nothing, spin_phase=nothing, compute_r=Val(true))
@@ -749,12 +728,11 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   - `-1`: none, `r` is the identity
   - `0`:  a constant rotation, so that the linear part A of `a` has A₁₂ = A₃₄ = ... = 0
     (Courant-Snyder). For a coasting beam also the linear slip. With spin a constant rotation of
-    the spin, so that on the orbit `as` is the shortest rotation of ŷ to n0 (if n0y < -1/2: a half
-    turn around x, then the shortest rotation of -ŷ to n0)
+    the spin, so that on the orbit `as` is the shortest rotation of ŷ to n0 (an error for n0 = -ŷ)
   - `1`:  the same for all values of the parameters
   - `2`:  also the rotations that depend on the amplitudes: the logarithm of `a2` (a single Lie
-    exponent) has in phasors no terms ζⱼ f(J), as in FPP, and the same for the
-    y component of the logarithm of the spin part. The canonised map is then the same for any
+    exponent) has in phasors no terms ζⱼ f(J), and the component q₂ of the
+    spin part of `a` no terms f(J), as in FPP. The canonised map is then the same for any
     normalising map `a` of a one-turn map
 - `damping`: also remove dilations. Needed if the one-turn map is damped, not possible for a
   coasting beam. The size of the modes is set by Σⱼ det(Aᵢⱼ) = 1 for each plane i, with the
@@ -763,8 +741,8 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   coasting beam the slip last. Numbers for `canonise = 0`, else TPSs
 - `damp`: the same for the damping decrements, one per plane: minus the logarithms of the dilations
   of `r`, so positive for damping
-- `spin_phase`: TPS (for `canonise = 0` a vector of one number) to which the phase ν of the spin
-  part of `r` is added, the quaternion (cos(πν), 0, -sin(πν), 0)
+- `spin_phase`: the same for the phase ν of the spin part of `r`, the quaternion
+  (cos(πν), 0, -sin(πν), 0): array of one element
 - `compute_r`: `Val(false)` to leave out `r`
 
 `phase`, `damp` and `spin_phase` are functions of the parameters, and for `canonise = 2` of the amplitudes.
@@ -1057,7 +1035,7 @@ function factorise(
   # 4) The spin
   a_c = a_cs ∘ inv(r_nonl)
   if spin
-    _canonise_spin!(a_c, CR ? r : nothing, canonise, spin_phase)
+    _canonise_spin!(a_c, CR ? r : nothing, canonise, spin_phase, damping ? (phi2, to_cs) : (phi2,))
     fac = merge((; as=_as(a_c)), fac) # (first, as from _factorise)
   end
   fac = merge(fac, (; a=a_c))
