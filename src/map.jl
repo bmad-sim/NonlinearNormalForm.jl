@@ -601,7 +601,8 @@ function inv!(
 
     # At each step in iteration, m should contain the result up to
     # that order
-    for i in 2:to
+    # (nothing to do for a linear map)
+    for i in 2:(all(t->TI.norm_tps(t) == 0, Ntilde) ? 1 : to)
       TI.compose!(view(tmp, 1:nv), view(Ntilde, 1:nv), m.v)
       for j in 1:nv
         TI.cutord!(tmp[j], tmp[j], to+1)
