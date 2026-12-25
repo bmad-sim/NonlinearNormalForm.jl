@@ -170,7 +170,7 @@ function VectorField(;
   out_F = _zero(VectorField{V,Q}, tpsa, nv)
 
   setray!(out_F.v, v=v, v_matrix=v_matrix)
-  if !isnothing(out_F.q) && !isnothing(q)
+  if !isnothing(out_F.q)
     setquat!(out_F.q, q=q, q_map=q_map)
   end
 
@@ -190,7 +190,7 @@ end
 Sets G equal to the Lie bracket of the vector fields `F` and `H`. Explicitly, including 
 spin (with the lower case letter for the quaternion of the vector field), this is:
 
-`(G,g) = ⟨(F,f) , (H,h)⟩ = (F⋅∇H-H⋅∇F , [h,f]+F⋅∇h-G⋅∇f)`
+`(G,g) = ⟨(F,f) , (H,h)⟩ = (F⋅∇H-H⋅∇F , [h,f]+F⋅∇h-H⋅∇f)`
 
 where `[h,f] = h*f - f*h` is just a quaternion commutator. See Equation 44.52 in the Bmad manual
 """
@@ -231,17 +231,17 @@ function lb!(
     TI.fgrad!(tmp, F.v, H.q.q3)
     TI.add!(G.q.q3, G.q.q3, tmp)
     
-    # finally -G⋅∇f
-    TI.fgrad!(tmp, G.v, F.q.q0)
+    # finally -H⋅∇f
+    TI.fgrad!(tmp, H.v, F.q.q0)
     TI.sub!(G.q.q0, G.q.q0, tmp)
 
-    TI.fgrad!(tmp, G.v, F.q.q1)
+    TI.fgrad!(tmp, H.v, F.q.q1)
     TI.sub!(G.q.q1, G.q.q1, tmp)
 
-    TI.fgrad!(tmp, G.v, F.q.q2)
+    TI.fgrad!(tmp, H.v, F.q.q2)
     TI.sub!(G.q.q2, G.q.q2, tmp)
 
-    TI.fgrad!(tmp, G.v, F.q.q3)
+    TI.fgrad!(tmp, H.v, F.q.q3)
     TI.sub!(G.q.q3, G.q.q3, tmp)
   end
   return G
@@ -464,17 +464,16 @@ end
 # Out-of-place operators
 
 function lb(F::VectorField, H::VectorField)
-  Fprom, Gprom = promote(F,G)
-  H = zero(Fprom)
-  lb!(H, Fprom, Gprom)
-  return H
+  Fprom, Hprom = promote(F,H)
+  G = zero(Fprom)
+  lb!(G, Fprom, Hprom)
+  return G
 end
 
 
-function *(F::VectorField, m1::Union{DAMap,UniformScaling})
-  zer = zero(TI.numtype(eltype(m1.v)))
-  Fprom = promote(F,zer)
-  m1prom = promote(m1,zer)
+function *(F::VectorField, m1::DAMap)
+  Fprom = convert(promote_type(typeof(F), TI.numtype(eltype(m1.v))), F)
+  m1prom = convert(promote_type(typeof(m1), TI.numtype(eltype(F.v))), m1)
   m = zero(m1prom)
   mul!(m, Fprom, m1prom)
   return m
@@ -482,6 +481,7 @@ end
 
 function exp(F::VectorField, m1::DAMap)
   Fprom = F
+  m1prom = m1
   if TI.numtype(eltype(m1.v)) != TI.numtype(eltype(F.v))
     if promote_type(typeof(F), TI.numtype(eltype(m1.v))) != typeof(F)
       Fprom = zero(promote_type(typeof(F), TI.numtype(eltype(m1.v))), F)
@@ -490,9 +490,6 @@ function exp(F::VectorField, m1::DAMap)
       m1prom = zero(promote_type(typeof(m1), TI.numtype(eltype(F.v))), m1)
       copy!(m1prom, m1)
     end
-  else
-    Fprom = F
-    m1prom = m1
   end
   m = zero(m1prom)
   exp!(m, Fprom, m1prom)

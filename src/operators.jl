@@ -17,7 +17,7 @@ ADD SUB MUL DIV WITHS SCALARS
 
 # --- unary ---
 function +(m1::Union{TaylorMap,VectorField})
-  F = zero(m1)
+  m = zero(m1)
   copy!(m,m1)
   return m
 end

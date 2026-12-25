@@ -41,6 +41,60 @@ include("readfpp.jl")
     @test norm(mt1^-3 - TPSAMap(v=[4+0.9615384615384616E-02*x1-0.4978379608557124E-04*x1^2],v0=[-35])) < tol 
 end
 
+@testset "Vector fields" begin
+    d = Descriptor(4, 3; np=1, po=2, ko=2, to=3)
+    x = vars(d)
+    k = TI.mono(d, 5)
+    tol = 1e-12
+    # (without linear parts and scalars, the operators below are exact in the truncated algebra)
+    F = VectorField(v=[0.1*x[1]*x[2], 0.2*x[3]^2, -0.1*x[4]*k, 0.3*x[1]*x[4]], 
+                    q=Quaternion(0*x[1], 0.2*x[1]*x[3], 0.1*k*x[2], -0.3*x[4]^2))
+    H = VectorField(v=[0.2*x[3]*k, 0.1*x[1]^2, 0.1*x[2]*x[4], -0.2*x[3]*x[2]], 
+                    q=Quaternion(0*x[1], -0.1*x[2]*k, 0.2*x[4]*x[1], 0.1*x[3]^2))
+    m = DAMap(v=[x[1]+x[2]^2, x[2], x[3]+k*x[1], x[4]-x[3]^2], nv=4, np=1, 
+              q=Quaternion(1+x[1], 0.2*x[2], x[3]^2, 0.1*k))
+
+    @test norm(copy(F)) == norm(F) && norm(copy(F)-F) == 0
+    @test norm(VectorField(F; tpsa=d) - F) == 0
+
+    # exp and log are inverse, with spin (also a spin rotation to 0th order)
+    Fs = copy(F)
+    Fs.q.q2[0] = 0.3
+    for G in (F, Fs)
+      @test norm(log(exp(G, one(m))) - G) < tol
+      @test norm(exp(log(complex(exp(G, m))), one(complex(m))) - complex(exp(G, m))) < tol
+    end
+    @test norm(exp(F, m) - (m + F*m + F*(F*m)/2 + F*(F*(F*m))/6)) < tol
+
+    # [F,H] as operators
+    @test norm(NNF.lb(F, H)*m - (F*(H*m) - H*(F*m))) < tol
+    @test norm(NNF.lb(F, H)*m) > 1e-3
+    # with scalars in the spin parts the commutator of the quaternions is in it (above it is of
+    # order 4, truncated): h f - f h = 0.2*0.3*(x̂ŷ - ŷx̂) = 0.12 ẑ on the orbit
+    Hs = copy(H)
+    Hs.q.q1[0] = 0.2
+    @test norm(NNF.lb(Fs, Hs)*m - (Fs*(Hs*m) - Hs*(Fs*m))) < tol
+    @test TI.scalar(NNF.lb(Fs, Hs).q.q3) ≈ 0.12
+    @test norm(+m - m) == 0 && norm(+F - F) == 0
+
+    # Real and complex arguments
+    @test norm(F*complex(m) - complex(F*m)) < tol
+    @test norm(exp(F, complex(m)) - complex(exp(F, m))) < tol
+
+    # Generic quaternion methods against those for GTPSA
+    q1, q2 = m.q, Fs.q
+    q, qg = zero(q1), zero(q1)
+    NNF.mul!(q, q1, q2)
+    invoke(NNF.mul!, NTuple{3,Quaternion}, qg, q1, q2)
+    @test all(i->TI.norm_tps(q[i]-qg[i]) < tol, 1:4)
+    NNF.inv!(q, q1)
+    invoke(NNF.inv!, NTuple{2,Quaternion}, qg, q1)
+    @test all(i->TI.norm_tps(q[i]-qg[i]) < tol, 1:4)
+
+    q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
+    @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
+end
+
 @testset "Total order above the order of the variables" begin
     # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
     # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the
