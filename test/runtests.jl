@@ -148,43 +148,25 @@ end
     @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
-@testset "Spin normal form without a spin rotation on the orbit" begin
+@testset "Spin normal form on the closed orbit" begin
   # The spin part of a on the closed orbit (a function of the parameters), the vector e rotated by q
   orbitq(a) = Quaternion([TI.par(a.q[i], zeros(Int, NNF.nvars(a))) for i in 1:4]...)
   rotate(q, e) = (o = zero(q.q0); p = q*Quaternion(o, o+e[1], o+e[2], o+e[3])*inv(q); [p.q1, p.q2, p.q3])
   # l, n, m (the invariant frame field) on the closed orbit: x̂, ŷ, ẑ rotated by the spin part
   frame(a) = [rotate(orbitq(a), e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
 
-  # Without a spin rotation on the closed orbit (here only with x) n0 is ŷ (it was NaN, an error)
-  let d = Descriptor(4, 2), x = vars(d), c = cos(0.7), s = sin(0.7)
-    one_, half = 1 + 0*x[1], 0.05*x[1]
-    m = DAMap(v=[c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]],
-              q=[one_ - half*half/2, 0*x[1], half, 0*x[1]], nv=4)
-    @test TI.scalar.(frame(normal(m))[2]) ≈ [0, 1, 0]
-    # The closed orbit spin tune is then on an integer resonance, driven by the terms of the parameters and amplitudes
-    # around other axes: left in the map as other resonances, with res and spin_res. The invariant spin field n(z) is
-    # the axis of the spin rotation of the normal form R, taken back with a: S(z) n(z) = n(m(z))
-    dp = Descriptor(4, 6; np=1, po=6, to=6)
-    xp = vars(dp)
-    k = TI.mono(dp, 5)
-    v = [c*xp[1] + s*xp[2], c*xp[2] - s*xp[1], 0.6*xp[3] + 0.8*xp[4], 0.6*xp[4] - 0.8*xp[3]]
-    h1, h3 = 0.4*(xp[1]^2 + xp[2]^2) + 0.3*xp[1] + 0.01*k, 0.2*xp[2]
-    nrm = sqrt(1 + h1^2 + h3^2)
-    mp = DAMap(v=v, q=[1/nrm, h1/nrm, 0*k, h3/nrm], nv=4, np=1)
-    ap = normal(mp; res=[0; 0;;], spin_res=[1])
-    R = inv(ap) ∘ mp ∘ ap
-    at(t, z) = GTPSA.evaluate([t], z)[1]
-    orbit(m, z) = [[at(m.v[i], z) for i in 1:4]; z[5]]
-    spin(m, z) = Quaternion([at(m.q[i], z) for i in 1:4]...)
-    rot(q, e) = NNF.vect(q*Quaternion(0.0, e...)*inv(q))
-    function field(z, e=nothing) # (e: another axis in the normal form, the control)
-      w = orbit(inv(ap), z)
-      r = NNF.vect(spin(R, w))
-      return rot(spin(ap, w), isnothing(e) ? r/norm(r) : e)
+  # A flat ring whose closed orbit spin tune is an integer (40, with the energy dependence 40 δ): n0 = ŷ, nothing has to be
+  # removed (it was NaN: acos gave a spin tune off by 1e-8 or 0). Without any rotation n0 is not defined
+  let d = Descriptor(4, 3; np=1, po=3, to=3), x = vars(d), δ = TI.mono(d, 5), c = cos(0.7), s = sin(0.7)
+    v = [c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]]
+    half = 40*pi*(1 + δ) + 0.05*x[1]
+    for sgn in (1, -1) # (rounding errors of either sign on the orbit)
+      a = normal(DAMap(v=v, q=[cos(half), 0*δ, sgn*sin(half), 0*δ], nv=4, np=1))
+      n = frame(a)[2]
+      @test abs(TI.scalar(n[2])) ≈ 1 && TI.norm_tps(n[1]) + TI.norm_tps(n[3]) < 1e-14
+      @test norm(a) < 10
     end
-    z = [0.02, 0.006, 0.0, 0.0, 0.01]
-    @test norm(rot(spin(mp, z), field(z)) - field(orbit(mp, z))) < 1e-10
-    @test norm(rot(spin(mp, z), field(z, [0, 1, 0])) - field(orbit(mp, z), [0, 1, 0])) > 1e-5
+    @test_throws "n0 is not defined" normal(DAMap(v=v, q=[sqrt(1 - x[1]^2/100), 0*δ, x[1]/10, 0*δ], nv=4, np=1))
   end
 end
 
