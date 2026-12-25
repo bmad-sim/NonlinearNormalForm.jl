@@ -197,8 +197,7 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     n0 = norm(n0) < 1e-14 ? one.(n0) .* SA[0, 1, 0] : n0/norm(n0)
     # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (or along z,
     # then x, if it is nearly horizontal: not by the sign of a rounding error)
-    k = findfirst(i -> abs(n0[i]) > 0.1, SA[2, 3, 1])
-    if n0[SA[2, 3, 1][k]] < 0
+    if n0[abs(n0[2]) > 0.1 ? 2 : abs(n0[3]) > 0.1 ? 3 : 1] < 0
       n0 = -n0
     end
     alpha = acos(n0[2])
