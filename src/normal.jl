@@ -704,8 +704,6 @@ end
 _add_spin_phase!(p::AbstractVector, x) = (p[1] += x; p)
 _add_spin_phase!(p, x) = TI.add!(p, p, x)
 
-# Returns the rotation map to put a in Courant Snyder form 
-# The phase advance can be acquired from this map by atan(r11,r22), etc etc
 """
     factorise(a::DAMap; canonise=-1, phase=nothing, damping=!isnothing(a.s), damp=nothing,
               spin_phase=nothing, compute_r=Val(true))
