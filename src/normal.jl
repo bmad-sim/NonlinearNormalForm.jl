@@ -789,8 +789,9 @@ Steps for `canonise >= 1`:
    exponential of its vector field (for a coasting beam with -dφᵢ/dδ (xᵢ² + pxᵢ²)/2 in the
    timelike variable, and the slip), with damping the dilation `log_dilation`; `a_cs = a ∘ r_cs`.
 2. For `canonise = 2`, in phasors: passes that each remove the terms zⱼ f(J) of the logarithm of
-   what is left, `b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ)` (later passes: the terms that commutators
-   give). The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; if `a` is symplectic the hrₖ
+   what is left, `b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ)`. Later passes remove the terms of this form that
+   commutators give: they start two orders higher in each pass (3, 5, ...), so (to-1)÷2 passes are
+   enough for the total order `to`. The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; if `a` is symplectic the hrₖ
    commute and it is `exp(hr₁ + ... + hrₙ)`, otherwise it is not.
 3. The phases and dampings of `phi2`, as functions of the amplitudes in the coordinates of `a`.
 4. With spin (also for `canonise = 0`): `a ∘ g`, g the rotation of the spin around y by -2K,
@@ -1019,12 +1020,17 @@ function factorise(
   ords = similar(a.v, Int) # monomial orders
   id = one(b1)
 
-  hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
-  # The terms zⱼ f(J) (is_tune_shift) of the logarithm, removed pass after pass (step 2 of the
-  # docstring): b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ), with exp(F, m) = m ∘ exp(F), so
-  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). If a is not symplectic the hrₖ do not commute
+  # Each pass takes the logarithm h of b1 (a single Lie exponent) and removes its terms hr of the 
+  # form ζⱼ f(J, parameters) (is_tune_shift): b1 ∘ exp(-hr). At the end log(b1) has none of them.
+  # Removed in total: b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ) with exp(F, m) = m ∘ exp(F), so 
+  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). If a is not symplectic (damping) the hrₖ do not commute 
+  # (dilations that depend on the amplitudes), so phi2 is not exp(hr₁ + ... + hrₙ)
+  # Number of passes: hr₁ starts at order 3 (ζJ). A pass brings terms of this form back only by
+  # commutators of hr with at least two other terms of h, each of which raises the order by one or 
+  # more (b1 is the identity to first order). So hrₖ starts at order 2k+1, up to the order to
+  hr =  zero(VectorField, b1)
   phi2 = one(b1)
-  for _ in 1:to
+  for _ in 1:div(to-1, 2)
     h = log(b1)
     clear!(hr)
     for j in 1:nv
