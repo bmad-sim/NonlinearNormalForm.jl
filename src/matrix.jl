@@ -210,8 +210,15 @@ end
 
 # Whether v'*S*v = 2i Σ imag(conj(q)*p) is not zero, up to rounding errors and for any units of q and p
 function is_normalizable(v)
-  qp = [conj(v[i])*v[i+1] for i in 1:2:length(v)]
-  return abs(sum(imag, qp)) > sqrt(eps(real(eltype(v))))*sum(abs, qp)
+  T = real(eltype(v))
+  vSv = zero(T)
+  scale = zero(T)
+  for i in 1:div(length(v), 2) # For each mode
+    qp = conj(v[2*i-1])*v[2*i]
+    vSv += imag(qp)
+    scale += abs(qp)
+  end
+  return abs(vSv) > sqrt(eps(T))*scale
 end
 
 """
