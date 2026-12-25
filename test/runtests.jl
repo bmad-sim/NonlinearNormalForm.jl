@@ -171,19 +171,30 @@ end
     m = DAMap(v=[c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]],
               q=[one_ - half*half/2, 0*x[1], half, 0*x[1]], nv=4)
     @test TI.scalar.(frame(normal(m))[2]) ≈ [0, 1, 0]
-    # The spin tune is then an integer resonance: a rotation around another axis that depends on a parameter or on an
-    # amplitude cannot be removed (1 - λ = 0). As other resonances it is left in the map with res and spin_res
-    dp = Descriptor(4, 3; np=1, po=3, to=3)
+    # The closed orbit spin tune is then on an integer resonance, driven by the terms of the parameters and amplitudes
+    # around other axes: left in the map as other resonances, with res and spin_res. The invariant spin field n(z) is
+    # the axis of the spin rotation of the normal form R, taken back with a: S(z) n(z) = n(m(z))
+    dp = Descriptor(4, 6; np=1, po=6, to=6)
     xp = vars(dp)
     k = TI.mono(dp, 5)
     v = [c*xp[1] + s*xp[2], c*xp[2] - s*xp[1], 0.6*xp[3] + 0.8*xp[4], 0.6*xp[4] - 0.8*xp[3]]
-    for h in (0.1*k, 0.05*(xp[1]^2 + xp[2]^2))
-      mp = DAMap(v=v, q=[1/sqrt(1 + h^2), h/sqrt(1 + h^2), 0*h, 0*h], nv=4, np=1)
-      ap = normal(mp; res=[0; 0;;], spin_res=[1])
-      R = inv(ap) ∘ mp ∘ ap
-      @test norm(ap ∘ R ∘ inv(ap) - mp) < 1e-14 && norm(ap) < 10
-      @test TI.norm_tps(R.q.q1) > 0.09
+    h1, h3 = 0.4*(xp[1]^2 + xp[2]^2) + 0.3*xp[1] + 0.01*k, 0.2*xp[2]
+    nrm = sqrt(1 + h1^2 + h3^2)
+    mp = DAMap(v=v, q=[1/nrm, h1/nrm, 0*k, h3/nrm], nv=4, np=1)
+    ap = normal(mp; res=[0; 0;;], spin_res=[1])
+    R = inv(ap) ∘ mp ∘ ap
+    at(t, z) = GTPSA.evaluate([t], z)[1]
+    orbit(m, z) = [[at(m.v[i], z) for i in 1:4]; z[5]]
+    spin(m, z) = Quaternion([at(m.q[i], z) for i in 1:4]...)
+    rot(q, e) = NNF.vect(q*Quaternion(0.0, e...)*inv(q))
+    function field(z, e=nothing) # (e: another axis in the normal form, the control)
+      w = orbit(inv(ap), z)
+      r = NNF.vect(spin(R, w))
+      return rot(spin(ap, w), isnothing(e) ? r/norm(r) : e)
     end
+    z = [0.02, 0.006, 0.0, 0.0, 0.01]
+    @test norm(rot(spin(mp, z), field(z)) - field(orbit(mp, z))) < 1e-10
+    @test norm(rot(spin(mp, z), field(z, [0, 1, 0])) - field(orbit(mp, z), [0, 1, 0])) > 1e-5
   end
 end
 
