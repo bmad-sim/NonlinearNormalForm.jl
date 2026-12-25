@@ -636,7 +636,7 @@ function log_dilation(a, to)
 end
 
 # The canonisation of the spin (step 4 of the docstring of factorise): a ∘ g with g = (I, exp(-K ŷ)),
-# exp(-K ŷ) = (cos K, 0, -sin K, 0), the rotation around y that commutes with the normal form, K a
+# exp(-K ŷ) = (cos K, 0, -sin K, 0), a rotation around y (it commutes with the normal form without damping), K a
 # function of the parameters (canonise >= 1) and the amplitudes (2). Returns a ∘ g and g, and adds
 # the spin phase -K/π to spin_phase.
 # The shortest rotation of ŷ to n0 is undefined for n0 = -ŷ (e.g. behind a Siberian snake). Where n0
@@ -678,7 +678,7 @@ function _canonise_spin(a, canonise, spin_phase)
     dK = zero(Kp)
     ords = similar(a.v, Int)
     for _ in 1:totalord(a)
-      Y = q.q2*_log_factor(q)
+      Y = q.q2*_log_quaternion_factor(q)
       TI.clear!(dK)
       TI.foreach_term(Y) do mono, val
         ords .= mono
@@ -702,36 +702,6 @@ function _canonise_spin(a, canonise, spin_phase)
   return a_in ∘ g, g
 end
 _add_spin_phase!(p::AbstractVector, x) = (p[1] += x; p)
-# The factor h of the logarithm (0, h*v) of the unit quaternion q = (c, v) of TPSs: h = atan(|v|, c)/|v|,
-# without the square root of |v|² (which fails for |v| -> 0 on the orbit, n0 along ŷ). Each halving
-# q^(1/2) = (1 + q)/|1 + q| halves the angle (log q = 2 log q^(1/2)); then the series of atan(√t)/√t in
-# t = |v|²/c², the square of the tangent of the halved angle
-function _log_factor(q)
-  c = q.q0
-  s = q.q1^2 + q.q2^2 + q.q3^2
-  f = one(c)
-  t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
-  small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
-  for _ in 1:60 # (an angle near 2π, c -> -1, needs many)
-    small() && break
-    nrm = sqrt((1 + c)^2 + s)
-    real(TI.scalar(nrm)) < 1e-7 && break # (c = -1 up to rounding errors)
-    f = f*2/nrm
-    c = (1 + c)/nrm
-    s = s/nrm^2
-    t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
-  end
-  small() || error("The logarithm of the quaternion is not defined (angle 2π)")
-  t = s/c^2
-  term = one(t)
-  h = one(t)
-  for j in 1:1000
-    term = -term*t
-    TI.add!(h, h, term/(2*j+1))
-    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return f*h/c
-  end
-  error("No convergence of the logarithm of the quaternion")
-end
 _add_spin_phase!(p, x) = TI.add!(p, p, x)
 
 # Returns the rotation map to put a in Courant Snyder form 
@@ -748,27 +718,34 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
 - `a0`: the translation to the fixed point, which depends on the parameters (`factorise_a0`).
 - `a1`: linear in the variables, with its nonlinear dependence on the parameters.
 - `a2`: identity to first order in the variables: the nonlinear part.
-- `r`: a map that commutes with the normal form, so that `a ∘ inv(r)` normalises too. In phasors:
-  rotations of each plane and, with damping, dilations. `canonise` chooses it:
+- `r`: a map of the form of the normal form, so that `a ∘ inv(r)` normalises too: in phasors each
+  zⱼ is multiplied by a function of the amplitudes and the parameters, a rotation of each plane and,
+  with damping, a dilation. Without damping `r` commutes with the normal form. With damping it does
+  not (a contraction changes the amplitudes), and the coefficients of the amplitudes in the normal
+  form depend on the canonisation; the tunes and dampings at amplitude 0 do not. `canonise` chooses
+  `r`:
   - `-1`: the identity, i.e. the factors of `a` itself.
   - `0`: a constant linear map that puts the linear part of `a` (parameters at 0) in
     Courant-Snyder form, `A[2i-1,2i] = 0`; for a coasting beam also the linear slip.
   - `1`: as `0` for all values of the parameters: a rotation of each plane by a phase that depends
     on the parameters (for a coasting beam with the timelike terms that keep it symplectic).
-  - `2`: as `1`, and also all nonlinear factors that commute with the normal form: in phasors the
-    terms zⱼ f(J) of component j, f a function of the amplitudes Jᵢ = zᵢz̄ᵢ (and the parameters).
+  - `2`: as `1`, and also all nonlinear factors of this form: in phasors the terms zⱼ f(J) of
+    component j, f a function of the amplitudes Jᵢ = zᵢz̄ᵢ (and the parameters).
     The canonical `a2` has no such terms in its logarithm (a single Lie exponent, as in FPP's
-    `c_full_canonise`), and `a` is the same for any normalising map.
+    `c_full_canonise`), and `a` is the same for any normalising map (if `a` is not symplectic,
+    only with `damping=true`).
   With `damping`, `r` also has the dilation that makes the 2x2 blocks Aᵢⱼ of the linear part of
   `a` satisfy Σⱼ det(Aᵢⱼ) = 1 (for all values of the parameters if `canonise >= 1`), and for
-  `canonise = 2` the dilations that depend on the amplitudes (not with a coasting beam).
-  With spin (`canonise >= 0`), `r` also has the rotation of the spin around y, which commutes with
-  the normal form, that makes the spin part of `a` canonical: on the orbit (the variables at 0) the
+  `canonise = 2` the dilations that depend on the amplitudes (an error for a coasting beam). An `a`
+  that is not symplectic with `damping=false`: for `canonise = 2` `r` has these dilations too, but
+  `damp` does not get them.
+  With spin (`canonise >= 0`), `r` also has a rotation of the spin around y (the normal form's
+  axis) that makes the spin part of `a` canonical: on the orbit (the variables at 0) the
   rotation of ŷ to n0 around an axis in the x-z plane (q₂ = 0), for the parameters at 0 (`0`) or
   all values of the parameters (`1`) (where n0y < -1/2, a half turn around x and then the rotation
   of -ŷ to n0 around an axis in the x-z plane, q₃ = 0: l, m and the spin phase jump where n0y
-  crosses -1/2, n and the spin tune do not depend on it); for `canonise = 2` also the y component of the logarithm of
-  the spin part in phasors has no terms of the amplitudes (as in FPP's `c_remove_y_rot`). The
+  crosses -1/2, n and the spin tune do not depend on it); for `canonise = 2` also the y component of
+  the logarithm of the spin part in phasors has no terms of the amplitudes (as in FPP's `c_remove_y_rot`). The
   conjugations of ŷ, x̂ and ẑ with the spin part are the invariant frame field n, l and m: one-turn
   periodic functions of phase space (and the parameters). The canonisation chooses l and m (n does
   not depend on it). l0 and m0 exist only on the closed orbit and are not periodic: transported by
@@ -779,7 +756,7 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
 `phase` (one TPS or number per plane, and for a coasting beam the slip last) and `damp` (one per
 plane) get the phases of `r` in turns (phase/2π) and its damping decrements (minus the logarithms
 of its dilations) added: numbers for `canonise = 0`, functions of the parameters for `1`, and also
-of the amplitudes for `2`.
+of the amplitudes for `2`. In phasors `r` takes ζ₂ᵢ₋₁ to ζ₂ᵢ₋₁ exp(-2πi phase[i] - damp[i]).
 `spin_phase` (a TPS, or a vector of one number) gets the phase ν of the spin part of `r` added,
 the quaternion (cos(πν), 0, -sin(πν), 0), as the phases. All these TPSs are in the PHASOR
 variables, not in the variables of `a`: variables 2i-1 and 2i are ζ₂ᵢ₋₁ = (Xᵢ + iPᵢ)/√2 and
@@ -795,8 +772,8 @@ Steps for `canonise >= 1`:
    timelike variable, and the slip), with damping the dilation `log_dilation`; `a_cs = a ∘ r_cs`.
 2. For `canonise = 2`, in phasors: passes that each remove the terms zⱼ f(J) of the logarithm of
    what is left, `b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ)` (later passes: the terms that commutators
-   give). The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; without damping the hrₖ commute
-   and it is `exp(hr₁ + ... + hrₙ)`, with damping it is not.
+   give). The part removed is `phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁)`; if `a` is symplectic the hrₖ
+   commute and it is `exp(hr₁ + ... + hrₙ)`, otherwise it is not.
 3. The phases and dampings of `phi2`, as functions of the amplitudes in the coordinates of `a`.
 4. With spin (also for `canonise = 0`): `a ∘ g`, g the rotation of the spin around y by -2K,
    K = atan(q₂, q₀) on the orbit; for `canonise = 2` in phasors then Newton passes on the terms of
@@ -805,10 +782,11 @@ Steps for `canonise >= 1`:
 The phases and dampings come from the map divided by a variable, so they are known to one order
 less than the TPSA (the terms they lack are cut, see `TPSAInterface.cutdiff`). For a coasting beam,
 step 1 adds -dφᵢ/dδ (xᵢ² + pxᵢ²)/2 to the timelike variable. Its terms xᵢ²p and pxᵢ²p (p a monomial
-of δ and the parameters) for which p*δ*xᵢ is not in the TPSA (e.g. p of order po, if δ is a
+of δ and the parameters) for which `p*δ*xᵢ` is not in the TPSA (e.g. p of order po, if δ is a
 parameter) lack the terms of dφᵢ/dδ that need higher orders: they differ from those of a TPSA with
 higher orders by a function of the amplitudes and δ, which commutes with the normal form, so
-conjugations with `a` are right (cutting them would not be). To have these terms, give δ one order
+conjugations with `a` are right (cutting them would not be). For `canonise = 2` the slip
+(`phase[end]`) lacks the same terms Jᵢp, and they are not cut. To have these terms, give δ one order
 more.
 """
 function factorise(
@@ -1019,7 +997,7 @@ function factorise(
   end
   fac = _factorise(a_cs, Val{false}()) # (as of the canonised a: step 4)
 
-  # 2) canonise = 2: the nonlinear factors that commute with the normal form (step 2)
+  # 2) canonise = 2: the nonlinear factors of the form of the normal form (step 2)
   # Go into phasor basis:
   c = c_map(r_cs)
   ci = ci_map(r_cs)
@@ -1031,7 +1009,7 @@ function factorise(
   hr =  zero(VectorField, b1)  # VectorField of monomials to remove for this particular order 
   # The terms zⱼ f(J) (is_tune_shift) of the logarithm, removed pass after pass (step 2 of the
   # docstring): b1 ∘ exp(-hr₁) ∘ ... ∘ exp(-hrₙ), with exp(F, m) = m ∘ exp(F), so
-  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). With damping the hrₖ do not commute
+  # phi2 = exp(hrₙ) ∘ ... ∘ exp(hr₁). If a is not symplectic the hrₖ do not commute
   phi2 = one(b1)
   for _ in 1:to
     h = log(b1)
