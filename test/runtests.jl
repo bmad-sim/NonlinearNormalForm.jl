@@ -235,10 +235,20 @@ end
     for sgn in (1, -1) # (rounding errors of either sign on the orbit)
       a = normal(DAMap(v=v, q=[cos(half), 0*δ, sgn*sin(half), 0*δ], nv=4, np=1))
       n = frame(a)[2]
-      @test abs(TI.scalar(n[2])) ≈ 1 && TI.norm_tps(n[1]) + TI.norm_tps(n[3]) < 1e-14
+      @test TI.scalar(n[2]) ≈ 1 && TI.norm_tps(n[1]) + TI.norm_tps(n[3]) < 1e-14
       @test norm(a) < 10
     end
     @test_throws "n0 is not defined" normal(DAMap(v=v, q=[sqrt(1 - x[1]^2/100), 0*δ, x[1]/10, 0*δ], nv=4, np=1))
+    # The sign of n0 as in FPP: up, whatever the sign of the axis of the quaternion, and the spin tune
+    # with it (numbers from FPP's c_normal: a rotation by 2πt around the axis sgn*n0)
+    for n0 in ([0, 1, 0], [0.6, 0.64, 0.48], [0.6, 0.05, 0.8]/norm([0.6, 0.05, 0.8])),
+        (sgn, t, tune) in ((1, 0.2, -0.2), (-1, 0.2, 0.2), (1, 0.8, -0.8), (-1, 0.8, 0.8), (1, 1.2, 0.8), (-1, 1.2, -0.8))
+      m = DAMap(v=v, q=[cospi(t) + 0*δ; sgn*sinpi(t)*n0 .+ 0*δ], nv=4, np=1)
+      a = normal(m)
+      @test norm(TI.scalar.(frame(a)[2]) - n0) < 1e-14
+      q = TI.scalar.(collect((inv(a) ∘ m ∘ a).q))
+      @test abs(q[2]) + abs(q[4]) < 1e-14 && -atan(q[3], q[1])/pi ≈ tune
+    end
   end
 
   for nv in (4, 5), (snake, flat, down) in ((false, false, false), (true, false, false),
