@@ -61,6 +61,16 @@ end
       @test norm(exp(log(complex(exp(G, m))), one(complex(m))) - complex(exp(G, m))) < tol
     end
     @test norm(exp(F, m) - (m + F*m + F*(F*m)/2 + F*(F*(F*m))/6)) < tol
+    # also with a large rotation of the spin by θ on the orbit (log did not converge near θ = π, and near 2π)
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do # (exp: slow convergence)
+      for θ in (1.0, 2.9, 3.14, 4.5, 5.5, 6.1, 6.2)
+        w = θ/2 .* (0.3, 0.8, 0.5)./norm((0.3, 0.8, 0.5))
+        G = VectorField(v=F.v, q=Quaternion(0*x[1], w[1] + 0.1*x[1] + 0.05*k, w[2] + 0.2*x[3], w[3] + 0.1*x[2]*k))
+        # (near 2π rounding errors grow, at order 3 as (2π - θ)^-3)
+        @test norm(log(exp(G, one(m))) - G) < (θ < 6 ? tol : 100*tol)
+      end
+    end
+    @test_throws "angle 2π" NNF._log_factor(Quaternion(-1 + 0*x[1], 0*x[1], 1e-9 + 0*x[1], 0*x[1]))
 
     # [F,H] as operators
     @test norm(NNF.lb(F, H)*m - (F*(H*m) - H*(F*m))) < tol
