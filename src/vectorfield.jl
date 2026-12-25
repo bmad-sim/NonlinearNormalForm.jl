@@ -415,7 +415,7 @@ function log!(
   sub!(F, m1, I)
   if !isnothing(m1.q)
     h = _log_quaternion_factor(m1.q)
-    setquat!(F.q, q=[zero(h), m1.q.q1*h, m1.q.q2*h, m1.q.q3*h])
+    setquat!(F.q, q=Quaternion(zero(h), m1.q.q1*h, m1.q.q2*h, m1.q.q3*h))
   end
 
   # Now we will iterate:
@@ -455,31 +455,31 @@ function log!(
     # L₀ = lb(F₀, ⋅) and F₀ = (0, w₀) (eigenvalues 0 and ±iθ on the spin part): f(L₀) = 1 + L₀/2 +
     # κL₀², κ = (1 - (θ/2)cot(θ/2))/θ², on the update G (½L₀ is in the CBH term below when small).
     # Without it the iteration does not converge for θ near π
+    # On the spin part u of G, L₀u = u w₀ - w₀u = -2w₀ × u = W*u (L₀G has no orbital part)
     small = norm(work_vfs[1]) < epsone
-    spin_terms = false
     if !isnothing(F.q)
-      w0 = (TI.scalar(F.q.q1), TI.scalar(F.q.q2), TI.scalar(F.q.q3))
-      theta = 2*sqrt(abs2(w0[1]) + abs2(w0[2]) + abs2(w0[3]))
-      if theta != 0
-        spin_terms = true
-        F0 = zero(F)
-        setquat!(F0.q, q=[0, w0...])
-        L1, L2 = zero(F), zero(F)
-        lb!(L1, F0, work_vfs[1], work_q=work_q)
-        lb!(L2, F0, L1, work_q=work_q)
-        kappa = theta < 1e-3 ? 1/12 + theta^2/720 : (1 - theta/2*cot(theta/2))/theta^2
-        mul!(L2, kappa, L2)
+      w1, w2, w3 = TI.scalar(F.q.q1), TI.scalar(F.q.q2), TI.scalar(F.q.q3)
+      theta = 2*sqrt(abs2(w1) + abs2(w2) + abs2(w3))
+      kappa = theta < 1e-3 ? 1/12 + theta^2/720 : (1 - theta/2*cot(theta/2))/theta^2
+      W = SA[0 2*w3 -2*w2; -2*w3 0 2*w1; 2*w2 -2*w1 0]
+      B = (small ? 0.0 : 0.5)*W + kappa*W^2
+      u = work_vfs[1].q
+      TI.@FastTPSA begin
+        du1 = B[1,1]*u.q1 + B[1,2]*u.q2 + B[1,3]*u.q3
+        du2 = B[2,1]*u.q1 + B[2,2]*u.q2 + B[2,3]*u.q3
+        du3 = B[3,1]*u.q1 + B[3,2]*u.q2 + B[3,3]*u.q3
       end
     end
     if small # small! use CBH!
       lb!(work_vfs[2], F, work_vfs[1], work_q=work_q)
       mul!(work_vfs[2], 0.5, work_vfs[2])
       add!(work_vfs[1], work_vfs[1], work_vfs[2])
-    elseif spin_terms
-      mul!(L1, 0.5, L1)
-      add!(work_vfs[1], work_vfs[1], L1)
     end
-    spin_terms && add!(work_vfs[1], work_vfs[1], L2)
+    if !isnothing(F.q)
+      TI.add!(work_vfs[1].q.q1, work_vfs[1].q.q1, du1)
+      TI.add!(work_vfs[1].q.q2, work_vfs[1].q.q2, du2)
+      TI.add!(work_vfs[1].q.q3, work_vfs[1].q.q3, du3)
+    end
     add!(F,F,work_vfs[1])
 
     nrm = norm(work_vfs[1])/nrm0
