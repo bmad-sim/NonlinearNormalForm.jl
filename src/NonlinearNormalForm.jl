@@ -44,15 +44,11 @@ export        TaylorMap,
               
               norm,
       
-              compose,
-      
               checksymp,
               jacobian,
               jacobiant,
               I,
               S,
-      
-              read_fpp_map,
       
               mat_eigen,
               mat_eigen!,
