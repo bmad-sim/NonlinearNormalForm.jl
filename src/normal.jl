@@ -670,8 +670,8 @@ function _canonise_spin!(a, r, canonise, spin_phase, to_canonical=())
     K = atan(real(TI.scalar(q.q2)), real(TI.scalar(q.q0)))
     Kr = Kphase = K
   elseif canonise == 1
-    ords = zeros(Int, nv)
-    K = atan(TI.par(q.q2, ords), TI.par(q.q0, ords))
+    orbit = zeros(Int, nv) # (the terms without variables)
+    K = atan(TI.par(q.q2, orbit), TI.par(q.q0, orbit))
     Kr = Kphase = K
   else
     ci = ci_map(a)
