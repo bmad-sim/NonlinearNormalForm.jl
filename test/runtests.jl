@@ -238,15 +238,11 @@ end
   offending(t, bad, T) = (s = 0.0; TI.foreach_term((mono, v) -> bad(Int.(mono)) && (s += abs(v)), trust(t, T)); s)
   nrm(t, T) = TI.norm_tps(trust(t, T))
   # The canonical spin part: on the orbit (the variables at 0) q₂ = 0, for the parameters at 0
-  # (canonise = 0) or all (1); for 2 the y component of the logarithm of the spin part in phasors
-  # has no terms of J and the parameters (here by the logarithm of the map)
+  # (canonise = 0) or all (1); for 2 q₂ has in phasors no terms of J and the parameters
   function spinterms(a, canonise, nv, nhv, T)
     canonise == 0 && return abs(TI.scalar(a.q.q2))
     canonise == 1 && return offending(a.q.q2, o -> all(==(0), o[1:nv]), T)
-    c = c_map(a)
-    s = one(c)
-    NNF.setquat!(s.q, q=(a ∘ c).q)
-    return offending(log(s).q.q2, o -> NNF.is_tune_shift(1, o, nhv, true) && (nv == nhv || o[nv] == 0), T)
+    return offending((a ∘ c_map(a)).q.q2, o -> NNF.is_tune_shift(1, o, nhv, true) && (nv == nhv || o[nv] == 0), T)
   end
   # In phasors, the normal form R and the maps r that commute with it have in the component j only
   # zⱼ f(J, parameters) (rotations and dilations), for a coasting beam t + f(J, parameters) in t
@@ -381,20 +377,20 @@ end
     # the spin phase the spin tune ν of R, R.q = (cos(πν), 0, -sin(πν), 0)
     f = factorise(a; canonise=2)
     phase1, phase2 = ([zero(m.v[1]) for _ in 1:div(nhv, 2)+nv-nhv] for _ in 1:2) # (and the slip)
-    sphase0, sphase1, sphase2 = [0.0], zero(m.v[1]), zero(m.v[1])
+    sphase0, sphase1, sphase2 = [0.0], [zero(m.v[1])], [zero(m.v[1])]
     f1 = factorise(m ∘ f.a; canonise=2, phase=phase2, spin_phase=spin ? sphase2 : nothing)
     factorise(m ∘ f.a; canonise=1, phase=phase1, spin_phase=spin ? sphase1 : nothing)
     @test dif(f1.a, f.a, T; determined_t=nv > nhv) < tol
     Ra = inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c
     if spin
       nu_R = -atan(Ra.q.q2/Ra.q.q0)/pi
-      dnu = complex(sphase2) - nu_R
+      dnu = complex(sphase2[1]) - nu_R
       @test abs(rem(real(TI.scalar(dnu)), 1, RoundNearest)) < tol
       @test nrm(dnu - TI.scalar(dnu), T) < tol
-      @test nrm(sphase1 - TI.par(sphase2, zeros(Int, nv)), T) < tol
-      @test nrm(complex(sphase1) - nu_R - TI.scalar(dnu), T) > 1e-3 # (control)
+      @test nrm(sphase1[1] - TI.par(sphase2[1], zeros(Int, nv)), T) < tol
+      @test nrm(complex(sphase1[1]) - nu_R - TI.scalar(dnu), T) > 1e-3 # (control)
       factorise(m ∘ f.a; canonise=0, spin_phase=sphase0)
-      @test abs(sphase0[1] - TI.scalar(sphase2)) < tol
+      @test abs(sphase0[1] - TI.scalar(sphase2[1])) < tol
       # n is the conjugation of ŷ with the spin part as, here in the coordinates relative to the
       # orbit, as SciBmad computes it from a (and not in the coordinates of as: control)
       a0 = NNF.factorise_a0(f.a)
