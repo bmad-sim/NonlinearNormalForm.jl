@@ -775,11 +775,12 @@ order less than `a`.
 ### Example
 Tune and detuning with amplitude of a one-turn map `m` of one plane:
 ```julia
+using TPSAInterface: TPSAInterface as TI
 a = factorise(normal(m); canonise=2).a
 tune = [zero(a.v[1])]
 f = factorise(m ∘ a; canonise=2, phase=tune) # f.a is a again: one turn only changes r
-tune[1][0]      # tune
-tune[1][[1, 1]] # its derivative with respect to J
+TI.scalar(tune[1])       # tune
+TI.getm(tune[1], [1, 1]) # its derivative with respect to J
 ```
 """
 function factorise(
