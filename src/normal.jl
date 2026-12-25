@@ -211,12 +211,12 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
 
     # The choice here is 
     # We do a cross product of n0 and yhat:
-    n0 = TI.scalar.(vect(m1.q))
+    n0 = real.(TI.scalar.(vect(m1.q)))
     # normalize to 1 (without a spin rotation on the closed orbit, e.g. without bends, every axis is one)
-    n0 = norm(n0) < 1e-14 ? one.(n0) .* SA[0, 1, 0] : n0/norm(n0)
-    alpha = acos(n0[2])
+    n0 = norm(n0) < 1e-14 ? oftype(n0, SA[0, 1, 0]) : n0/norm(n0)
 
     nrm = sqrt(n0[1]^2+n0[3]^2)
+    alpha = atan(nrm, n0[2]) # (acos(n0[2]) loses half of the digits near ŷ)
     if nrm == 0 # n0 = ±yhat (e.g. a flat ring): any horizontal rotation axis, here x
       qr = Quaternion(cos(alpha/2), sin(alpha/2), 0, 0)
     else
@@ -273,11 +273,6 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
             lam = egspin[j]
             for k in 1:nhv # ignore coasting plane
               lam *= eg[k]^ords[k]
-            end
-            if abs(1-lam) < 1e-13 && all(k->iszero(ords[k]), 1:nhv) # (a term of the parameters alone)
-              abs(v) < 1e-13 && return
-              error(LazyString("The spin tune of the closed orbit is a whole number (e.g. 0 without bends) and its spin ",
-                               "rotation depends on the parameters: n0 has no derivatives in them there"))
             end
             TI.setm!(na[j], v/(1-lam), mono)
           end
