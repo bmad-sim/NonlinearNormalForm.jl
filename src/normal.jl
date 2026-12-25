@@ -697,7 +697,7 @@ variables, not in the variables of `a`: variables 2i-1 and 2i are ζ₂ᵢ₋₁
 ζ₂ᵢ = (Xᵢ - iPᵢ)/√2 of the normalised coordinates Xᵢ, Pᵢ (see `c_map`), and the TPSs depend on
 them only through the amplitudes Jᵢ = ζ₂ᵢ₋₁ζ₂ᵢ = (Xᵢ² + Pᵢ²)/2: the coefficient of the monomial
 with the exponents (k₁, k₁, k₂, k₂, ...) is that of J₁^k₁ J₂^k₂ ⋯. Factorising `m ∘ a` (the map
-over one turn) gives the tunes and the damping decrements.
+over one turn), with `a` already canonised, gives the tunes and the damping decrements.
 
 Steps for `canonise >= 1`:
 1. `r_cs`: the rotation of each plane by the phase φᵢ(parameters) of the linear part of `a`, as the
