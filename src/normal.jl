@@ -213,7 +213,9 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # now concatenate m1:
     qs = setquat!(zero(m1.q), q=qr) # quaternion of the normalizing map
     q1 = inv(qs)*m1.q*qs # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
-    # closed orbit spin tune: a rotation around n0, by a negative angle if n0 was reversed
+    # closed orbit spin tune: the angle of the rotation around n0, now along ŷ, negative if n0 was
+    # reversed (the angle of (q0, q2), not acos(q0), which has no sign and loses half of the digits
+    # where the angle is near 0 or 2π)
     nu0 = 2*atan(real(TI.scalar(q1.q2)), real(TI.scalar(q1.q0)))
     # Now we start killing the spin. The first step is to start with a map 
     # (identity in orbital because we are done with orbital) that does this zero order rotation
@@ -775,8 +777,9 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   (`spin_phase` of the factorisation of the map from the start ∘ `a`).
 
 `phase` (one TPS or number per plane, and for a coasting beam the slip last) and `damp` (one per
-plane) get the phases of `r` in turns (phase/2π) and the logarithms of its dilations added: numbers
-for `canonise = 0`, functions of the parameters for `1`, and also of the amplitudes for `2`.
+plane) get the phases of `r` in turns (phase/2π) and its damping decrements (minus the logarithms
+of its dilations) added: numbers for `canonise = 0`, functions of the parameters for `1`, and also
+of the amplitudes for `2`.
 `spin_phase` (a TPS, or a vector of one number) gets the phase ν of the spin part of `r` added,
 the quaternion (cos(πν), 0, -sin(πν), 0), as the phases. All these TPSs are in the PHASOR
 variables, not in the variables of `a`: variables 2i-1 and 2i are ζ₂ᵢ₋₁ = (Xᵢ + iPᵢ)/√2 and
