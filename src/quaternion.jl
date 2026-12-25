@@ -128,28 +128,27 @@ logarithm is not defined.
 """
 function _log_quaternion_factor(q)
   c = q.q0
-  s = q.q1^2 + q.q2^2 + q.q3^2
+  TI.@FastTPSA s = q.q1^2 + q.q2^2 + q.q3^2
   f = one(c)
-  t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
-  small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
-  for _ in 1:6 # (|v|/c = tan(θ/2), θ/2 <= π: 5 halvings are enough, tan(π/32)² < 0.01; 6 if |q| != 1)
-    small() && break
-    nrm2 = (1 + c)^2 + s
-    real(TI.scalar(nrm2)) < 1e-14 && break # (c = -1 up to rounding errors)
-    nrm = sqrt(nrm2)
-    f = f*2/nrm
-    c = (1 + c)/nrm
-    s = s/nrm^2
-    t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  n = 0
+  # until tan(θ/2)² = |v|²/c² < 0.01 (θ/2 <= π: 5 halvings are enough, tan(π/32)² < 0.01; 6 if |q| != 1)
+  while !(real(TI.scalar(c)) > 0 && 0 <= real(TI.scalar(s)) < 0.01*real(TI.scalar(c))^2)
+    TI.@FastTPSA nrm = (1 + c)^2 + s # (|1 + q|²)
+    # (|1 + q| = 0 up to rounding errors: q = -1)
+    (n == 6 || real(TI.scalar(nrm)) < 1e-14) && error("The logarithm of the quaternion is not defined (angle 2π)")
+    n += 1
+    TI.@FastTPSA! nrm = sqrt(nrm)
+    TI.@FastTPSA! f = f*2/nrm
+    TI.@FastTPSA c = (1 + c)/nrm
+    TI.@FastTPSA! s = s/nrm^2
   end
-  small() || error("The logarithm of the quaternion is not defined (angle 2π)")
-  t = s/c^2
+  TI.@FastTPSA t = s/c^2
   term = one(t)
   h = one(t)
   for j in 1:1000
-    term = -term*t
-    TI.add!(h, h, term/(2*j+1))
-    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return f*h/c
+    TI.@FastTPSA! term = -term*t
+    TI.@FastTPSA! h = h + term/(2*j+1)
+    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return TI.@FastTPSA f*h/c
   end
   error("No convergence of the logarithm of the quaternion")
 end
