@@ -186,6 +186,28 @@ end
     @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
+@testset "Spin normal form on the closed orbit" begin
+  # The spin part of a on the closed orbit (a function of the parameters), the vector e rotated by q
+  orbitq(a) = Quaternion([TI.par(a.q[i], zeros(Int, NNF.nvars(a))) for i in 1:4]...)
+  rotate(q, e) = (o = zero(q.q0); p = q*Quaternion(o, o+e[1], o+e[2], o+e[3])*inv(q); [p.q1, p.q2, p.q3])
+  # l, n, m (the invariant frame field) on the closed orbit: x̂, ŷ, ẑ rotated by the spin part
+  frame(a) = [rotate(orbitq(a), e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+
+  # A flat ring whose closed orbit spin tune is an integer (40, with the energy dependence 40 δ): n0 = ŷ, nothing has to be
+  # removed (it was NaN: acos gave a spin tune off by 1e-8 or 0). Without any rotation n0 is not defined
+  let d = Descriptor(4, 3; np=1, po=3, to=3), x = vars(d), δ = TI.mono(d, 5), c = cos(0.7), s = sin(0.7)
+    v = [c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]]
+    half = 40*pi*(1 + δ) + 0.05*x[1]
+    for sgn in (1, -1) # (rounding errors of either sign on the orbit)
+      a = normal(DAMap(v=v, q=[cos(half), 0*δ, sgn*sin(half), 0*δ], nv=4, np=1))
+      n = frame(a)[2]
+      @test abs(TI.scalar(n[2])) ≈ 1 && TI.norm_tps(n[1]) + TI.norm_tps(n[3]) < 1e-14
+      @test norm(a) < 10
+    end
+    @test_throws "n0 is not defined" normal(DAMap(v=v, q=[sqrt(1 - x[1]^2/100), 0*δ, x[1]/10, 0*δ], nv=4, np=1))
+  end
+end
+
 @testset "Total order above the order of the variables" begin
     # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
     # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the
@@ -237,6 +259,49 @@ end
     # the derivatives do not have
     d = Descriptor(4, 3; np=2, po=2, ko=2, to=5)
     @test norm(TI.norm_tps.(NNF.checksymp(truncated(testmap(Descriptor(4, 5; np=2, po=3, ko=3, to=7), 0), d)))) < 1e-12
+end
+
+@testset "Unstable modes" begin
+  # M = T*K*inv(T) with T symplectic. K: rotations; one plane with real eigenvalues; both planes on a sum resonance, with
+  # the complex eigenvalues g*exp(±iμ), exp(±iμ)/g
+  rot(mu) = [cos(mu) sin(mu); -sin(mu) cos(mu)]
+  planes(a, b) = [a zeros(2, 2); zeros(2, 2) b]
+  function resonance(g, mu) # (x, y) -> g*R*(x, y), (px, py) -> R*(px, py)/g
+    K = zeros(4, 4)
+    K[[1, 3], [1, 3]], K[[2, 4], [2, 4]] = g*rot(mu), rot(mu)/g
+    return K
+  end
+  S = planes([0 1; -1 0], [0 1; -1 0])
+  T = planes([3.0 0; -0.7 1/3], [0.5 0; 0.2 2.0])*exp(S*[0.1 0.02 0.05 0.01; 0.02 0.2 0.03 0.04; 0.05 0.03 0.1 0.02; 0.01 0.04 0.02 0.3])
+  map_(K) = DAMap(tpsa=Descriptor(4, 1), nv=4, np=0, v_matrix=T*K/T)
+  damped = planes(0.99*rot(0.3), 0.98*rot(1.1))
+  for K in (planes(rot(0.3), rot(1.1)), planes(rot(0.3), rot(-0.3 + 1e-3)), planes(rot(0.3), rot(0.3)), damped)
+    @test normal(map_(K)) isa DAMap
+  end
+  for K in (planes([2.0 0; 0 0.5], rot(1.1)), planes(-[1.01 0; 0 1/1.01], rot(1.1)), resonance(5.0, 1.5), resonance(1.001, 0.4))
+    M = T*K/T
+    @test norm(M'*S*M - S) < 1e-12 && maximum(abs, NNF.mat_eigen(M; error_unstable=false).values) > 1.0009
+    @test_throws "unstable" normal(map_(K))
+  end
+  # damping stronger than the growth: stable, but inside a stop band a mode still cannot be normalized (half-integer
+  # resonance; sum resonance with both planes damped equally)
+  for K in (planes(-0.99*[1.001 0; 0 1/1.001], 0.98*rot(1.1)), 0.99*resonance(1.001, 0.4))
+    @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+    @test_throws "cannot be normalized" normal(map_(K))
+  end
+  # planes on the sum resonance, coupled by a skew quadrupole: with unequal damping it can
+  skew = [1.0 0 0 0; 0 1 2e-3 0; 0 0 1 0; 2e-3 0 0 1]*planes(rot(0.4), rot(-0.4))
+  I2 = [1.0 0; 0 1]
+  K = planes(0.998*I2, 0.998*I2)*skew
+  @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+  @test_throws "cannot be normalized" normal(map_(K))
+  K = planes(0.998*I2, 0.996*I2)*skew
+  @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+  a = jacobian(normal(map_(K)))
+  R = a\(T*K/T)*a # two damped rotations
+  @test norm(R[1:2, 3:4]) + norm(R[3:4, 1:2]) < 1e-12
+  F = NNF.mat_eigen(T*resonance(5.0, 1.5)/T; error_unstable=false)
+  @test all(v -> abs(v'*S*v) < 1e-12, eachcol(F.vectors))
 end
 
 @testset "Comparison with FPP" begin
