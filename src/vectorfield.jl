@@ -139,6 +139,7 @@ end
 function VectorField(;
   init=nothing, # (the previous name of tpsa)
   tpsa=init,
+  nv::Union{Integer,Nothing}=nothing,
   v::Union{AbstractVector,Nothing}=nothing,
   v_matrix::Union{AbstractMatrix,UniformScaling,Nothing}=nothing,
   q::Union{Quaternion,AbstractVector,UniformScaling,Nothing}=nothing,
@@ -150,7 +151,16 @@ function VectorField(;
     isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
-  nv = length(v)
+  # Try to infer nv if not provided
+  if isnothing(nv)
+    if !isnothing(v)
+      nv = length(v)
+    elseif v_matrix isa AbstractMatrix
+      nv = size(v_matrix, 1)
+    else
+      nv = DEFAULT_NVARS
+    end
+  end
   nv <= ndiffs(tpsa) || error("Number of variables specified for VectorField ($nv) is greater than the number of differentials ($(ndiffs(tpsa))) in the TPSA")
 
   # Assemble types:
@@ -315,7 +325,7 @@ number of iterations is equal to the number of higher orders left.
 function exp!(
   m::DAMap, 
   F::VectorField, 
-  m1::Union{DAMap,UniformScaling}; 
+  m1::DAMap; 
   work_maps::NTuple{2, DAMap}=ntuple(t->zero(m), Val{2}()), 
   work_q::Union{Quaternion,Nothing}=isnothing(m.q) ? nothing : zero(m.q)
 )
