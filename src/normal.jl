@@ -613,7 +613,7 @@ function log_dilation(a, to)
   cut(t) = foldl(TI.cutdiff, 1:2*nd; init=t)
   dets = [cut(A[2*i-1,2*j-1]*A[2*i,2*j] - A[2*i-1,2*j]*A[2*i,2*j-1])
           for i in 1:nd, j in 1:nd]
-  deti = matinv(TI.scalar.(dets))
+  deti = inv(TI.scalar.(dets))
   d2 = [zero(dets[i,1]) + sum(view(deti, i, :)) for i in 1:nd]
   for _ in 1:to # each iteration is correct to one more order in the parameters
     res = [1 - sum(cut(dets[i,j]*d2[j]) for j in 1:nd) for i in 1:nd]
