@@ -405,7 +405,7 @@ function log!(
   sub!(F, m1, I)
   if !isnothing(m1.q)
     h = _log_quaternion_factor(m1.q)
-    setquat!(F.q, q=[zero(h), m1.q.q1*h, m1.q.q2*h, m1.q.q3*h])
+    setquat!(F.q, q=Quaternion(zero(h), m1.q.q1*h, m1.q.q2*h, m1.q.q3*h))
   end
 
   # Now we will iterate:
@@ -453,7 +453,7 @@ function log!(
       if theta != 0
         spin_terms = true
         F0 = zero(F)
-        setquat!(F0.q, q=[0, w0...])
+        setquat!(F0.q, q=Quaternion(0, w0...))
         L1, L2 = zero(F), zero(F)
         lb!(L1, F0, work_vfs[1], work_q=work_q)
         lb!(L2, F0, L1, work_q=work_q)
