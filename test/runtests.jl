@@ -103,6 +103,27 @@ end
       @test norm(exp(log(complex(exp(G, m))), one(complex(m))) - complex(exp(G, m))) < tol
     end
     @test norm(exp(F, m) - (m + F*m + F*(F*m)/2 + F*(F*(F*m))/6)) < tol
+    # also with a large rotation of the spin by θ on the orbit (log did not converge near θ = π, and near 2π)
+    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do # (exp: slow convergence)
+      for θ in (1.0, 2.9, 3.14, 4.5, 5.5, 6.1, 6.2)
+        w = θ/2 .* (0.3, 0.8, 0.5)./norm((0.3, 0.8, 0.5))
+        G = VectorField(v=F.v, q=Quaternion(0*x[1], w[1] + 0.1*x[1] + 0.05*k, w[2] + 0.2*x[3], w[3] + 0.1*x[2]*k))
+        # (near 2π rounding errors grow, at order 3 as (2π - θ)^-3)
+        @test norm(log(exp(G, one(m))) - G) < (θ < 6 ? tol : 100*tol)
+        # in few iterations (a wrong update still converges to the same log, but slowly)
+        L = zero(G)
+        NNF.log!(L, exp(G, one(m)); nmax=3)
+        @test norm(L - G) < (θ < 6 ? tol : 100*tol)
+        # the first guess of the spin part is the logarithm of the quaternion
+        q = exp(G.q)
+        h = NNF._log_quaternion_factor(q)
+        @test norm(VectorField(v=0*F.v, q=Quaternion(0*h, h*q.q1, h*q.q2, h*q.q3) - G.q)) < (θ < 6 ? tol : 100*tol)
+      end
+    end
+    # not defined for a rotation by 2π, up to rounding errors and exactly
+    for ε in (1e-9, 0)
+      @test_throws "angle 2π" NNF._log_quaternion_factor(Quaternion(-1 + 0*x[1], 0*x[1], ε + 0*x[1], 0*x[1]))
+    end
 
     # [F,H] as operators
     @test norm(NNF.lb(F, H)*m - (F*(H*m) - H*(F*m))) < tol
@@ -142,6 +163,27 @@ end
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
+end
+
+@testset "Operators: * scales, ∘ composes" begin
+    d = Descriptor(2, 3; np=1, po=1)
+    z = [TI.mono(d, i) for i in 1:3]
+    m = DAMap(v=[z[1] + z[2]^2 + z[3]*z[1], z[2] + 0.5*z[1]^2], nv=2, v0=[0.1, 0.2])
+    n = DAMap(v=[z[1] - 0.3*z[2]^2, z[2] + z[1]*z[2]], nv=2)
+    same(a, b) = all(TI.norm_tps.(a[1:2] .- b[1:2]) .< 1e-15)  # (the variables, not the parameter)
+    for s in (2, -1.5, 1 + 2im, z[1], complex(z[2]))
+      @test same((s*m).v, s .* m.v) && same((m*s).v, m.v .* s) && (s*m).v0 == m.v0
+    end
+    @test same((-m).v, -m.v) && same((m/2).v, m.v ./ 2)
+    @test same(((2I)*m).v, 2 .* m.v) && same((m*(2I)).v, 2 .* m.v) && same((m/(2I)).v, m.v ./ 2) && same(((2I)\m).v, m.v ./ 2)
+    @test same((m ∘ I).v, m.v) && same((I ∘ m).v, m.v)
+    # composition only with ∘ (also of a TPS with a map), powers and inverse are those of ∘
+    @test TI.norm_tps((z[1] + z[2]^2) ∘ m - (m.v[1] + m.v[2]^2)) < 1e-15
+    @test same((m^2).v, (m ∘ m).v) && same((n^-1 ∘ n).v, one(n).v)
+    @test_throws MethodError m*n
+    @test_throws MethodError m/n
+    @test_throws MethodError m\n
+    @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
 @testset "Total order above the order of the variables" begin
@@ -241,7 +283,7 @@ end
     r_fpp = read_fpp_map("radiation/R.map",spin=false)
     c = c_map(m)
     a = normal(m)
-    @test norm(inv(c)*inv(a)*m*a*c - r_fpp) < 1e-9
+    @test norm(inv(c) ∘ inv(a) ∘ m ∘ a ∘ c - r_fpp) < 1e-9
     Σ = equilibrium_moments(m,a)
     @test norm(Σ - Σ_fpp) < tol
 
@@ -281,7 +323,7 @@ end
     r_fpp = read_fpp_map("spin1/R.map")
     c = c_map(m)
     a = normal(m,res=[0; 1], spin_res=[-1])
-    @test norm(TI.norm_tps.((inv(c)*inv(a)*m*a*c).v .- r_fpp.v)) < 4e-9
+    @test norm(TI.norm_tps.((inv(c) ∘ inv(a) ∘ m ∘ a ∘ c).v .- r_fpp.v)) < 4e-9
 
     R_rot = jacobian(a, NonlinearNormalForm.HVARS)\jacobian(a_fpp, NonlinearNormalForm.HVARS)    
     r_rot = one(a_fpp)
@@ -309,7 +351,7 @@ end
     m = read_fpp_map("adst/test.map",coast=true)
     a = normal(m)
     c = c_map(a)
-    r = inv(c)*inv(a)*m*a*c
+    r = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
     adst = -atan(real(r.q.q2), real(r.q.q0))/pi
     include("adst/adst.jl")
     @test TI.norm_tps(adst-adst_fpp) < 1e-9

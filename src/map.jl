@@ -205,10 +205,11 @@ for t = (:DAMap, :TPSAMap)
 @eval begin    
 
 function promote_rule(::Type{$t{V0,V,Q,S}}, ::Type{G}) where {V0,V,Q,S,G<:Union{Number,Complex}}
-  out_X0 = similar_eltype(V0, promote_type(eltype(V0), G))
+  # (the orbit and the stochastic matrix are numbers, also if G is a TPS type)
+  out_X0 = similar_eltype(V0, promote_type(eltype(V0), TI.numtype(G)))
   out_X = similar_eltype(V, promote_type(eltype(V), G))
   out_Q = Q == Nothing ? Nothing : similar_eltype(Q, promote_type(eltype(Q), G))
-  out_S = S == Nothing ? Nothing : similar_eltype(S, promote_type(eltype(S), G))
+  out_S = S == Nothing ? Nothing : similar_eltype(S, promote_type(eltype(S), TI.numtype(G)))
   return $t{out_X0,out_X,out_Q,out_S}
 end
 
@@ -725,7 +726,7 @@ function ∘(m2::$t, m1::$t)
 end
 
 # When composing a TPS scalar/vector function w a map, use orbital part of map:
-function ∘(m2, m1::$t)
+function ∘(m2::Union{Number,AbstractArray}, m1::$t)
   TI.is_tps(eltype(m2)) isa TI.IsTPS || error("Cannot compose: $(eltype(m2)) is not a TPS type supported by TPSAInterface.jl")
   T = promote_type(eltype(m1.v), eltype(m2))
   T == eltype(m1.v) ? m1xprom = m1.v : m1xprom = T.(m1.v)
@@ -741,23 +742,18 @@ literal_pow(::typeof(^), m::$t{V0,V,Q,S}, vn::Val{n}) where {V0,V,Q,S,n} = ^(m, 
 literal_pow(::typeof(^), m::$t{V0,V,Q,S}, vn::Val{1}) where {V0,V,Q,S} = copy(m)
 literal_pow(::typeof(^), m::$t{V0,V,Q,S}, vn::Val{0}) where {V0,V,Q,S} = one(m)
 literal_pow(::typeof(^), m::$t{V0,V,Q,S}, vn::Val{-1}) where {V0,V,Q,S} = inv(m)
+# ∘ is the product of maps (composition); inv and ^ are its inverse and powers. * and / scale
+# the TPSs of a map by a number (also a TPS), see operators.jl
 inv(m::$t; do_spin::Bool=true) = (out_m = zero(m); inv!(out_m, m, do_spin=do_spin); return out_m)
 ^(m::$t, n::Integer) = (out_m = zero(m); pow!(out_m, m, n); return out_m)
 
-# Also allow * for simplicity and \ and / 
-*(m2, m1::$t) = ∘(m2, m1)
-/(m2::$t, m1::$t) = m2 ∘ inv(m1) 
-\(m2::$t, m1::$t) = inv(m2) ∘ m1
-
-# Uniform scaling for * (∘) and /, \
+# The identity map I for ∘, a number λ for * (λI * m = λ*m)
 ∘(m::$t, J::UniformScaling) = $t(m)
 ∘(J::UniformScaling, m::$t) = $t(m)
-*(m::$t, J::UniformScaling) = $t(m)
-*(J::UniformScaling, m::$t) = $t(m)
-/(m::$t, J::UniformScaling) = $t(m)
-/(J::UniformScaling, m::$t) = inv(m)
-\(m::$t, J::UniformScaling) = inv(m)
-\(J::UniformScaling, m::$t) = $t(m)
+*(m::$t, J::UniformScaling) = m*J.λ
+*(J::UniformScaling, m::$t) = J.λ*m
+/(m::$t, J::UniformScaling) = m/J.λ
+\(J::UniformScaling, m::$t) = m/J.λ
 
 #compose!(m::$t, m1::$t, J::UniformScaling; kwargs...) = copy!(m, m1)
 #compose!(m::$t, J::UniformScaling, m1::$t; kwargs...) = copy!(m, m1)
