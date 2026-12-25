@@ -72,7 +72,7 @@ end
 
 function show(io::IO, mime::MIME"text/plain", q::Quaternion{<:TI.AbstractTPS})
   println(io, typeof(q), " (q0, q1, q2, q3):")
-  show_rest(io, mime, collect(q), 1)
+  show(io, mime, collect(q))
 end
 
 # TO-DO: Optimize
