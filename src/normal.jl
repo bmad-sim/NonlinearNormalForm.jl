@@ -591,10 +591,11 @@ function _log_factor(q)
   f = one(c)
   t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
   small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
-  for _ in 1:60 # (an angle near 2π, c -> -1, needs many)
+  for _ in 1:6 # (|v|/c = tan(θ/2), θ/2 <= π: 5 halvings are enough, tan(π/32)² < 0.01; 6 if |q| != 1)
     small() && break
-    nrm = sqrt((1 + c)^2 + s)
-    real(TI.scalar(nrm)) < 1e-7 && break # (c = -1 up to rounding errors)
+    nrm2 = (1 + c)^2 + s
+    real(TI.scalar(nrm2)) < 1e-14 && break # (c = -1 up to rounding errors)
+    nrm = sqrt(nrm2)
     f = f*2/nrm
     c = (1 + c)/nrm
     s = s/nrm^2

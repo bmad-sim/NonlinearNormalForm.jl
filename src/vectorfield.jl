@@ -371,24 +371,26 @@ end
       m1::DAMap; 
       work_maps::NTuple{3, DAMap}=ntuple(t->zero(m1), Val{3}()),
       work_vfs::NTuple{2, VectorField}=ntuple(t->zero(F), Val{2}()),
-      work_q::Union{Quaternion,Nothing}=isnothing(m1.q) ? nothing : zero(m1.q)
+      work_q::Union{Quaternion,Nothing}=isnothing(m1.q) ? nothing : zero(m1.q),
+      nmax::Integer=100
     )
 
 Computes the log of the map `m1` - that is, calculates the `VectorField` `F` that 
 would represent the map `m1` as a Lie exponent `exp(F)` - and stores the result in `F`.
-The map `m1` should be close to the identity for this to converge quickly.
+The map `m1` should be close to the identity for this to converge quickly. At most 
+`nmax` iterations are done.
 """
 function log!(
   F::VectorField, 
   m1::DAMap; 
   work_maps::NTuple{3, DAMap}=ntuple(t->zero(m1), Val{3}()),
   work_vfs::NTuple{2, VectorField}=ntuple(t->zero(F), Val{2}()),
-  work_q::Union{Quaternion,Nothing}=isnothing(m1.q) ? nothing : zero(m1.q)
+  work_q::Union{Quaternion,Nothing}=isnothing(m1.q) ? nothing : zero(m1.q),
+  nmax::Integer=100
 )
   checkinplace(F, m1, work_maps..., work_vfs...)
   
   nv = nvars(m1)
-  nmax = 100
   nrm0 = norm(m1)
   nrm_min1 = 1e-9
   nrm_min2 = 100*eps(Float64)*nv
@@ -418,9 +420,9 @@ function log!(
 
     # Now we have (I,1) + (t,u) where (t,u) is the leftover garbage we want to be 0
     # solve for the vector field that gives us our garbage map
-    # this will be exp(T)(I,1) = (I,1) + (t,u)
+    # this will be exp(G)(I,1) = (I,1) + G + 1/2*G*G + ... = (I,1) + (t,u)
     # to second order in (t,u) is 
-    # G = (t,u) + epsilon_2 where 
+    # G = (t,u) - 1/2*epsilon_2 where 
     # epsilon_2 = (t dot grad t, t dot grad u + u^2)
     # get the garbage as a VectorField and as a map
     sub!(work_maps[3], work_maps[3], I)
@@ -430,6 +432,7 @@ function log!(
     mul!(work_maps[2], work_vfs[1], work_maps[3], work_q=work_q)
 
     # Finally get our approximation 
+    mul!(work_maps[2], -0.5, work_maps[2])
     add!(work_vfs[1], work_vfs[1], work_maps[2])
 
     # Now we can see that  M = exp(F)exp(G) approximately
