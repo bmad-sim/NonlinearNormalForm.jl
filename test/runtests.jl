@@ -136,7 +136,7 @@ end
     @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
-@testset "Spin normal form on the closed orbit" begin
+@testset "Spin canonisation around a ring" begin
   # A ring of two maps with spin, m = m2 ∘ m1: m1 a rotation (tunes 0.29, 0.37, spin tune about
   # 0.28), m2 a nonlinear kick with parameters δ, k and dispersion; 4D and coasting. With snake, the
   # spin is turned by π around x at the end of m1 and back in m2: n0 points down there. With flat,
@@ -172,6 +172,8 @@ end
   rotate(q, e) = (o = zero(q.q0); p = q*Quaternion(o, o+e[1], o+e[2], o+e[3])*inv(q); [p.q1, p.q2, p.q3])
   # l, n, m (the invariant frame field) on the closed orbit: x̂, ŷ, ẑ rotated by the spin part
   frame(a) = [rotate(orbitq(a), e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+  dif(v1, v2) = sum(TI.norm_tps.(v1 .- v2))
+  tol = 1e-10
 
   # Without a spin rotation on the closed orbit (here only with x) n0 is ŷ (it was NaN, an error)
   let d = Descriptor(4, 2), x = vars(d), c = cos(0.7), s = sin(0.7)
@@ -197,6 +199,90 @@ end
     n0y(a) = TI.scalar(frame(a)[2][2])
     @test n0y(a) > 0.1 && (!flat || n0y(a) ≈ 1)
     @test (n0y(m1 ∘ a) < -0.1) == snake
+    for canonise in (1, 2)
+      # around the ring: a1 = canonised m1 ∘ a at the end of m1, then m2 ∘ a1; the spin phase
+      # advances add up to the spin tune, and canonise = 2 is back at the canonised a
+      nu, nu1, nu2 = zero(m.v[1]), zero(m.v[1]), zero(m.v[1])
+      f = factorise(a; canonise=canonise)
+      factorise(m ∘ f.a; canonise=canonise, spin_phase=nu)
+      a1 = factorise(m1 ∘ f.a; canonise=canonise, spin_phase=nu1).a
+      f2 = factorise(m2 ∘ a1; canonise=canonise, spin_phase=nu2)
+      dnu = nu1 + nu2 - nu
+      @test abs(rem(TI.scalar(dnu), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dnu - TI.scalar(dnu)) < tol
+      @test canonise == 1 || sum(i -> TI.norm_tps(f2.a.q[i] - f.a.q[i]), 1:4) < 1e-9 # (q up to 1e3)
+      # l0 and m0, equal to l and m at the start and transported by the spin of m1 on the closed
+      # orbit, are at the end of m1 l and m rotated around n by the spin phase advance (not by its
+      # opposite: control); n is transported to n
+      l, n, mv = frame(f.a)
+      l1, n1, m1v = frame(a1)
+      Q1 = orbitq(m1 ∘ NNF.factorise_a0(f.a))
+      c1, s1 = cos(2*pi*TI.par(nu1, zeros(Int, nv))), sin(2*pi*TI.par(nu1, zeros(Int, nv)))
+      @test dif(rotate(Q1, n), n1) < tol
+      @test dif(rotate(Q1, l), c1 .* l1 .+ s1 .* m1v) < tol
+      @test dif(rotate(Q1, mv), -s1 .* l1 .+ c1 .* m1v) < tol
+      @test dif(rotate(Q1, l), c1 .* l1 .- s1 .* m1v) > 1e-2
+    end
+
+    # Without a current Descriptor in GTPSA (no TPS may be made with it, only with that of the map)
+    current = GTPSA.desc_current
+    for canonise in (0, 1, 2)
+      f = factorise(normal(m); canonise=canonise)
+      GTPSA.desc_current = Descriptor(Ptr{GTPSA.Desc}(C_NULL))
+      try
+        f0 = factorise(normal(m); canonise=canonise)
+        @test all(i -> TI.norm_tps(f0.a.q[i] - f.a.q[i]) == 0, 1:4)
+      finally
+        GTPSA.desc_current = current
+      end
+    end
+
+    # Where n0 is horizontal the canonisation does not depend on the sign of a tiny n0y (it switches
+    # at n0y = -1/2, where it jumps: control)
+    n1 = frame(a)[2]
+    tilted(n0y) = begin # a rotated so that n0 is along x, with the given n0y
+      e = TI.scalar.(n1); t = [sqrt(1 - n0y^2), n0y, 0]
+      c, w = 1 + sum(e .* t), [e[2]*t[3] - e[3]*t[2], e[3]*t[1] - e[1]*t[3], e[1]*t[2] - e[2]*t[1]]
+      rot = DAMap(v=[TI.mono(d, i) for i in 1:nv], q=[c; w] ./ sqrt(c^2 + sum(abs2, w)) .+ 0*TI.mono(d, 1), nv=nv)
+      nu = zero(m.v[1])
+      f = factorise(rot ∘ a; canonise=2, spin_phase=nu)
+      ([TI.scalar.(e) for e in frame(f.a)], TI.scalar(nu))
+    end
+    function jump(h1, h2)
+      (f1, nu1), (f2, nu2) = tilted(h1), tilted(h2)
+      return maximum(norm.(f1 .- f2)), abs(nu1 - nu2)
+    end
+    @test maximum(jump(1e-10, -1e-10)) < 1e-8
+    @test maximum(jump(-0.5 + 1e-10, -0.5 - 1e-10)) > 0.1
+
+    flat && continue
+    # The dependence on the parameters, at δ = 0.02, k = 0.01, against the map at these values around
+    # its closed orbit (by Newton iterations), with canonise = 0 (TPSAMap: compositions with the
+    # constant parts). The frame at the parameters 0 differs (control)
+    z = [TI.mono(d, i) for i in 1:TI.ndiffs(d)]
+    p = [0.02, 0.01]
+    tm(v) = TPSAMap(v=v, nv=nv, q=[1+0*z[1], 0*z[1], 0*z[1], 0*z[1]])
+    mt = TPSAMap(m)
+    orbit = zeros(nv)
+    M = (I - NNF.jacobian(m)[1:nv, 1:nv])[1:4, 1:4]
+    for _ in 1:20
+      res = [TI.scalar(t) for t in (mt ∘ tm([orbit .+ 0*z[1]; p .+ 0*z[1]])).v[1:nv]] .- orbit
+      orbit[1:4] .+= M \ res[1:4]
+    end
+    mp = DAMap(tm([z[1:nv] .- orbit; z[nv+1:end]]) ∘ mt ∘ tm([z[1:nv] .+ orbit; p .+ 0*z[1]]))
+    nv == 5 && TI.seti!(mp.v[5], 0, 0) # (the shift of t on the orbit)
+    @test norm(TI.scalar.(mp.v[1:4])) < 1e-15 && norm(orbit) > 1e-3
+    fp = factorise(normal(mp); canonise=0)
+    nup = [0.0]
+    factorise(mp ∘ fp.a; canonise=0, spin_phase=nup)
+    f = factorise(a; canonise=1)
+    nu = zero(m.v[1])
+    factorise(m ∘ f.a; canonise=1, spin_phase=nu)
+    at_p(t) = TI.scalar(t ∘ DAMap(v=[z[1:nv]; p .+ 0*z[1]], nv=nv, q=[1, 0, 0, 0]))
+    @test norm(reduce(vcat, frame(fp.a)) .- at_p.(reduce(vcat, frame(f.a)))) < 1e-14
+    @test norm(reduce(vcat, frame(fp.a)) .- TI.scalar.(reduce(vcat, frame(f.a)))) > 1e-4
+    @test abs(rem(nup[1] - at_p(nu), 1, RoundNearest)) < 1e-14
+    @test abs(rem(nup[1] - TI.scalar(nu), 1, RoundNearest)) > 1e-4
   end
 end
 
