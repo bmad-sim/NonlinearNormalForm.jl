@@ -18,6 +18,12 @@ ndiffs(F::VectorField) = TI.ndiffs(first(F.v))
 nmonos(m::Union{TaylorMap,VectorField}) = TI.nmonos(first(m.v))
 totalord(m::Union{TaylorMap,VectorField}) = TI.totalord(first(m.v))
 
+# The inverse of a small matrix, always by its LU factorisation. (inv takes that of a triangular matrix, as the linear part
+# of a translation or of uncoupled motion, from LAPACK's triangular solver, which wakes the threads of OpenBLAS: these
+# then wait actively and keep several cores busy)
+matinv(A) = inv(A)
+matinv(A::StridedMatrix) = inv(lu(A))
+
 # NNF-specific helpers:
 nvars(m::TaylorMap) = length(m.v0)
 nvars(m::TaylorMap{V0}) where {V0<:StaticArray} = length(V0)
