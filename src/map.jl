@@ -313,31 +313,23 @@ function $t(;
     isnothing(tpsa) && error("No TPSA definition has been provided, nor is one inferrable from the input arguments")
   end
 
-  # Try to infer nv if not provided
+  # Try to infer nv if not provided (for a coasting beam v and v_matrix have one more row, the 
+  # energy-like variable, which is a parameter)
   if isnothing(nv)
-    coast = false
     if !isnothing(v0)
       nv = length(v0)
     elseif !isnothing(v)
-      # Coast check
-      coast = check_coast(v)
+      nv = check_coast(v) ? length(v) - 1 : length(v)
     elseif v_matrix isa AbstractMatrix
       nv = size(v_matrix, 1)
       if all(t->t ≈ 0, view(v_matrix, nv, 1:nv-1)) && v_matrix[nv,nv] ≈ 1
-        coast = true
+        nv -= 1
       end
     elseif !isnothing(s)
       nv = size(s, 1)
     else
       nv = DEFAULT_NVARS
     end
-    if coast
-      nv = length(v) - 1
-    else
-      nv = length(v)
-    end
-  else
-    coast = isodd(nv)
   end
 
 

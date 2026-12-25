@@ -41,6 +41,44 @@ include("readfpp.jl")
     @test norm(mt1^-3 - TPSAMap(v=[4+0.9615384615384616E-02*x1-0.4978379608557124E-04*x1^2],v0=[-35])) < tol 
 end
 
+@testset "Constructors" begin
+    d = Descriptor(4, 2)
+    dc = Descriptor(6, 2)
+    x = vars(d)
+    z = vars(dc)
+    R = [0.6 0.8; -0.8 0.6]
+    M = [R zeros(2,2); 0.1*R R]
+    # the number of variables from each input alone (nv given: the control)
+    m = DAMap(tpsa=d, nv=4, v_matrix=M)
+    @test norm(DAMap(tpsa=d, v_matrix=M) - m) == 0
+    @test jacobian(m) == M
+    @test length(DAMap(tpsa=d, v0=ones(4)).v0) == 4
+    @test DAMap(tpsa=d, s=M).s == M
+    @test length(DAMap(tpsa=dc).v0) == 6
+    # coasting: the last row of v or v_matrix is the energy-like variable, a parameter
+    Mc = [M zeros(4,2); 0 0 0 0 1 0.5; 0 0 0 0 0 1]
+    vc = [sum(Mc[i,j]*z[j] for j in 1:6) for i in 1:6]
+    for mc in (DAMap(tpsa=dc, v_matrix=Mc), DAMap(v=vc), DAMap(v=vc, v0=zeros(5)))
+      @test length(mc.v0) == 5 && NNF.iscoasting(mc)
+      @test norm(mc.v - vc) == 0
+    end
+    F = VectorField(v=[sum(M[i,j]*x[j] for j in 1:4) for i in 1:4])
+    @test norm(VectorField(tpsa=d, v_matrix=M) - F) == 0
+    f = Quaternion(0*x[1], x[1], x[2], 0*x[1])
+    @test length(VectorField(nv=4, q=f).v) == 4
+    @test_throws "Number of variables" VectorField(q=f) # (6 variables by default, as the maps)
+
+    # checksymp of a map and of a matrix, for a matrix that is not symplectic
+    A = [1.0 2 0 1; 0 1 3 0; 2 0 1 0; 0 1 0 1]
+    J = [0 1 0 0; -1 0 0 0; 0 0 0 1; 0 0 -1 0]
+    @test norm(TI.scalar.(checksymp(DAMap(tpsa=d, nv=4, v_matrix=A))) - (A*J*A' - J)) < 1e-14
+    @test norm(checksymp(A) - (A'*J*A - J)) < 1e-14
+    @test norm(checksymp(A) - (A*J*A' - J)) > 1
+
+    @test all(n->isdefined(NNF, n), names(NNF))
+    @test_throws "orbital ray type" NNF.add!(zero(F), F, VectorField(v=complex.(F.v)))
+end
+
 @testset "Vector fields" begin
     d = Descriptor(4, 3; np=1, po=2, ko=2, to=3)
     x = vars(d)

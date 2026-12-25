@@ -409,7 +409,7 @@ end
 """
     checksymp(M)
 
-Returns `tranpose(M)*S*M - S`, where `S` is the skew-symmetric matrix 
+Returns `transpose(M)*S*M - S`, where `S` is the skew-symmetric matrix 
 `S = blkdiag([0 1; -1 0], ...)`. If `M` is symplectic, then the result should be a matrix 
 containing all zeros. The non-symplectic parts of the matrix can be identified 
 by those nonzero elements in the result.
@@ -419,6 +419,15 @@ function checksymp(M)
   return res
 end
 
+"""
+    checksymp(m::TaylorMap)
+
+Returns `M*S*transpose(M) - S` with `M` the Jacobian matrix of the map `m` (as truncated power 
+series), i.e. `M[i,k]` is the derivative of `m.v[i]` with respect to the `k`-th variable. The element 
+`[i,j]` is the Poisson bracket of `m.v[i]` and `m.v[j]` minus `S[i,j]`. It is zero for a symplectic
+map. `checksymp(M)` of the matrix has the transposed matrix on the left instead: both are zero for
+the same matrices, but their nonzero elements differ.
+"""
 function checksymp(m::TaylorMap)
   nv = iscoasting(m) ? nvars(m) + 1 : nvars(m)
   Sij = S(nv)
