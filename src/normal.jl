@@ -207,8 +207,9 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # now concatenate m1:
     qs = setquat!(zero(m1.q), q=qr) # quaternion of the normalizing map
     q1 = inv(qs)*m1.q*qs # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
-    nu0 = 2*acos(TI.scalar(q1.q0))  # closed orbit spin tune ( i guess we could have gotten this earlier?)
-    # it is equal to  2*acos(Quaternion(scalar.(m.q)).q0) (i.e. before transforming)
+    # closed orbit spin tune: the angle of the rotation, now around ŷ (the angle of (q0, q2), not
+    # acos(q0), which loses half of the digits where the angle is near 0 or 2π)
+    nu0 = 2*atan(real(TI.scalar(q1.q2)), real(TI.scalar(q1.q0)))
     # Now we start killing the spin. The first step is to start with a map 
     # (identity in orbital because we are done with orbital) that does this zero order rotation
     qr_inv = setquat!(zero(m1.q), q=inv(Quaternion(TI.scalar.(q1))))
