@@ -689,8 +689,9 @@ Factors the normalising map `a` (e.g. from `normal`) as `a = as ∘ a0 ∘ a1 �
   `canonise = 2` the dilations that depend on the amplitudes (not with a coasting beam).
 
 `phase` (one TPS or number per plane, and for a coasting beam the slip last) and `damp` (one per
-plane) get the phases of `r` in turns (phase/2π) and the logarithms of its dilations added: numbers
-for `canonise = 0`, functions of the parameters for `1`, and also of the amplitudes for `2`.
+plane) get the phases of `r` in turns (phase/2π) and its damping decrements (minus the logarithms
+of its dilations) added: numbers for `canonise = 0`, functions of the parameters for `1`, and also
+of the amplitudes for `2`.
 All these TPSs are in the PHASOR
 variables, not in the variables of `a`: variables 2i-1 and 2i are ζ₂ᵢ₋₁ = (Xᵢ + iPᵢ)/√2 and
 ζ₂ᵢ = (Xᵢ - iPᵢ)/√2 of the normalised coordinates Xᵢ, Pᵢ (see `c_map`), and the TPSs depend on
