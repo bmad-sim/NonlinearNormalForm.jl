@@ -358,7 +358,7 @@ function _factorise(a)
   end
 
   a0 = factorise_a0(a)
-  a1t = inv(a0)*a
+  a1t = inv(a0) ∘ a
   a1 = zero(a1t)
 
   # Gets the linear part but retains nonlinear parameter dependence
@@ -816,7 +816,7 @@ end
 function calc_Hr(m, n, res)
   a = n.a
   c = c_map(m)
-  R = inv(c)*inv(a)*m*a*c
+  R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
   
   # This could be old ----------------- 
   # Now we want to refactorise the map as
