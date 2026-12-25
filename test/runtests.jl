@@ -210,6 +210,213 @@ end
   end
 end
 
+@testset "Canonisation with damping" begin
+    d = Descriptor(4, 4; np=1, po=4, ko=4, to=4)
+    z = [TI.mono(d, i) for i in 1:5]
+    # Coupled nonlinear symplectic map, then a different damping of each coordinate. The parameter k 
+    # is a variable of the TPSA, or a number
+    function damped(z, k)
+      rot = DAMap(v=[cospi(2*0.29)*z[1]+sinpi(2*0.29)*z[2], cospi(2*0.29)*z[2]-sinpi(2*0.29)*z[1],
+                     cospi(2*0.37)*z[3]+sinpi(2*0.37)*z[4], cospi(2*0.37)*z[4]-sinpi(2*0.37)*z[3]], nv=4)
+      H = 0.1*z[1]^3 - 0.2*z[1]*z[3]^2 + 0.05*z[1]*z[3]*(1+k) + 0.1*k*z[1]^2 + 0.2*k*z[3]^2 + 0.03*z[2]*z[3] + 0.1*z[1]^4
+      kick = exp(VectorField(v=[TI.deriv(H, 2), -TI.deriv(H, 1), TI.deriv(H, 4), -TI.deriv(H, 3)]), rot)
+      return DAMap(v=[(0.98-0.01*k)*z[1], 0.95*z[2]+0.01*z[2]*z[1]^2, (0.97+0.02*k)*z[3], 0.96*z[4]], nv=4) ∘ kick
+    end
+    m = damped(z, z[5])
+    a = normal(m)
+    c = c_map(m)
+    dif(m1, m2) = norm(TI.norm_tps.(m1.v .- m2.v))
+    tps0() = [zero(z[1]), zero(z[1])]
+    linear(a) = [TI.par(a.v[row], [Int(j == col) for j in 1:4]) for row in 1:4, col in 1:4]
+    tol = 1e-12
+
+    for canonise in (1, 2)
+      phase, damp = tps0(), tps0()
+      f = factorise(a; canonise=canonise, damping=true, phase=phase, damp=damp)
+      @test dif(f.a ∘ f.r, a) < tol
+      @test dif(f.a0 ∘ f.a1 ∘ f.a2, f.a) < tol
+      A = linear(f.a)
+      for i in 1:2 # for all values of the parameter
+        @test TI.norm_tps(TI.cutord(sum(A[2*i-1,2*j-1]*A[2*i,2*j]-A[2*i-1,2*j]*A[2*i,2*j-1] for j in 1:2) - 1, 4)) < tol
+      end
+
+      # Any other normalizing map a ∘ C has the same canonical form, and the phases and dampings 
+      # differ by those of C. C: rotations and dilations in phasors, dependent on k (and on the amplitudes)
+      w = [TI.mono(ComplexF64, d, i) for i in 1:4]
+      J = canonise == 1 ? 0 : 0.3*w[1]*w[2] - 0.2*w[3]*w[4]
+      k = z[5]
+      g = [(0.05 + 0.2im)*(1+k) + (0.1 - 0.1im)*J, (-0.1 + 0.1im)*(1-k) + (0.1 + 0.2im)*J]
+      gc = [(0.05 - 0.2im)*(1+k) + (0.1 + 0.1im)*J, (-0.1 - 0.1im)*(1-k) + (0.1 - 0.2im)*J]
+      Cp = exp(VectorField(v=[g[1]*w[1], gc[1]*w[2], g[2]*w[3], gc[2]*w[4]]), one(c))
+      phaseC, dampC = tps0(), tps0()
+      fC = factorise(a ∘ real(c ∘ Cp ∘ inv(c)); canonise=canonise, damping=true, phase=phaseC, damp=dampC)
+      @test dif(fC.a, f.a) < tol
+      for i in 1:2
+        logC = log(TI.divdiff(Cp.v[2*i-1], 2*i-1))
+        dphase = TI.cutord(complex(phaseC[i]) - complex(phase[i]) ∘ Cp + imag(logC)/(2*pi), 4)
+        ddamp = TI.cutord(complex(dampC[i]) - complex(damp[i]) ∘ Cp + real(logC), 4)
+        @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol
+        @test TI.norm_tps(dphase - TI.scalar(dphase)) < tol
+        @test TI.norm_tps(ddamp) < tol
+      end
+
+      # Over one turn: tunes and damping decrements
+      phase1, damp1 = tps0(), tps0()
+      f1 = factorise(m ∘ f.a; canonise=canonise, damping=true, phase=phase1, damp=damp1)
+      @test norm(TI.norm_tps.(linear(f1.a) .- linear(f.a))) < tol
+      @test canonise == 1 || dif(f1.a, f.a) < tol # (the phase depends on the amplitudes)
+      mu = log.(filter(x->imag(x) > 0, NNF.mat_eigen(NNF.jacobian(m, NNF.HVARS)).values))
+      @test sort(TI.scalar.(damp1)) ≈ sort(-real.(mu))
+      @test sort(cospi.(2 .* TI.scalar.(phase1))) ≈ sort(cos.(imag.(mu)))
+    end
+
+    # The Taylor series in the parameter against the linear canonisation at a value of the parameter
+    f, damp = nothing, tps0()
+    f = factorise(a; canonise=1, damping=true, damp=damp)
+    at(t, k0) = sum(TI.getm(t, [0,0,0,0,n])*k0^n for n in 0:3)
+    err = map((0.02, 0.01)) do k0
+      ak = DAMap(v=vars(Descriptor(4, 1)), nv=4)
+      NNF.setray!(ak.v, v_matrix=at.(linear(a), k0))
+      dampk = zeros(2)
+      fk = factorise(ak; canonise=0, damping=true, damp=dampk)
+      norm(NNF.jacobian(fk.a) - at.(linear(f.a), k0)) + norm(dampk - at.(damp, k0))
+    end
+    @test err[1] < 1e-6
+    @test 14 < err[1]/err[2] < 18 # error O(k^4)
+
+    # First and second derivatives with respect to the parameter against finite differences (5 points) 
+    # of the same calculation with a number k, from the map to the canonisation and one turn
+    z0 = vars(Descriptor(4, 4))
+    h = 1e-3
+    fd(f, n) = n == 1 ? (f(-2*h) - 8*f(-h) + 8*f(h) - f(2*h))/(12*h) :
+                        (-f(-2*h) + 16*f(-h) - 30*f(0) + 16*f(h) - f(2*h))/(12*h^2)
+    function oneturn(z, k, canonise)
+      mk = damped(z, k)
+      ak = factorise(normal(mk); canonise=canonise, damping=true).a
+      phase1, damp1 = [zero(z[1]), zero(z[1])], [zero(z[1]), zero(z[1])]
+      factorise(mk ∘ ak; canonise=canonise, damping=true, phase=phase1, damp=damp1)
+      return ak.v[1:4], phase1, damp1
+    end
+    for canonise in (1, 2), n in (1, 2)
+      a1, phase, damp = oneturn(z, z[5], canonise)
+      # canonise=1: the linear part of a, and the phases and dampings, do not depend on the amplitudes. 
+      # canonise=2: all terms. The TPSA has total order 4, phases and dampings are known to order 3
+      for (i, t, ords) in ((1, a1, canonise == 1 ? (1:1) : (1:4-n)), (2, phase, 0:(canonise-1)*(3-n)),
+                           (3, damp, 0:(canonise-1)*(3-n)))
+        monos = [[o...] for o in Iterators.product(0:3, 0:3, 0:3, 0:3) if sum(o) in ords]
+        deriv = [factorial(n)*TI.getm(tj, [o; n]) for tj in t for o in monos]
+        @test norm(deriv) > 1e-4
+        @test norm(deriv - fd(k->[TI.getm(tj, o) for tj in oneturn(z0, k, canonise)[i] for o in monos], n)) < 1e-7
+      end
+      # The damping decrements and tunes also from the eigenvalues of the matrix, without a normal form
+      dmu = fd(k->sort(log.(filter(x->imag(x) > 0, NNF.eigvals(NNF.jacobian(damped(z0, k), NNF.HVARS)))), by=x->-real(x)), n)
+      p = sortperm(TI.scalar.(damp))
+      @test norm([factorial(n)*TI.getm(damp[i], [0,0,0,0,n]) for i in p] + real.(dmu)) < 1e-7
+      @test norm(abs.([factorial(n)*TI.getm(phase[i], [0,0,0,0,n]) for i in p]) - abs.(imag.(dmu))/(2*pi)) < 1e-7
+    end
+
+    @test_throws ErrorException factorise(DAMap(v=z, nv=3, np=2); canonise=1, damping=true)
+end
+
+@testset "Canonisation with damping at high orders" begin
+    # With damping, the tune shifts removed one after another do not commute: from order 7 their
+    # product differs from the exponential of their sum
+    # One turn m2 ∘ m1, with damping that depends on the amplitude in m2
+    function damped(z)
+      rot = DAMap(v=[cospi(2*0.23)*z[1]+sinpi(2*0.23)*z[2], cospi(2*0.23)*z[2]-sinpi(2*0.23)*z[1]], nv=2)
+      H = 0.3*z[1]^3 + 0.5*z[1]^4 + 0.2*z[1]^2*z[2]
+      kick = exp(VectorField(v=[TI.deriv(H, 2), -TI.deriv(H, 1)]), rot)
+      return DAMap(v=[0.9*z[1] + 0.3*z[1]*(z[1]^2+z[2]^2), 0.85*z[2] + 0.3*z[2]*(z[1]^2+z[2]^2)], nv=2), kick
+    end
+    dif(m1, m2) = norm(TI.norm_tps.(m1.v[1:2] .- m2.v[1:2]))/norm(TI.norm_tps.(m2.v[1:2]))
+    tol = 1e-12
+    results = map((7, 9)) do no
+      d = Descriptor(2, no)
+      z = [TI.mono(d, i) for i in 1:2]
+      m2, m1 = damped(z)
+      m = m2 ∘ m1
+      a = normal(m)
+      c = c_map(m)
+      phase, damp = [zero(z[1])], [zero(z[1])]
+      f = factorise(a; canonise=2, damping=true, phase=phase, damp=damp)
+      @test dif(f.a ∘ f.r, a) < tol
+      @test dif(f.a0 ∘ f.a1 ∘ f.a2, f.a) < tol
+      # The canonical form (Forest's Eq. 7.20): no terms ζ f(J) in the single Lie exponent of a2
+      kernel(a2) = (h = log(inv(c) ∘ a2 ∘ c); maximum(k->abs(TI.getm(h.v[1], [k+1, k])), 1:div(no-1, 2)))
+      @test kernel(f.a2) < tol
+      @test kernel(factorise(a ∘ f.r; canonise=1, damping=true).a2) > 1e-2 # (control)
+      # a ∘ C with C a rotation and dilation in phasors that depend on the amplitude, to order 3 in it
+      w = [TI.mono(ComplexF64, d, i) for i in 1:2]
+      J = w[1]*w[2]
+      g = 0.4 + 0.3im + (0.5 + 0.7im)*J + (-0.6 + 0.2im)*J^2 + 0.8*J^3
+      gc = 0.4 - 0.3im + (0.5 - 0.7im)*J + (-0.6 - 0.2im)*J^2 + 0.8*J^3
+      Cp = exp(VectorField(v=[g*w[1], gc*w[2]]), one(c))
+      phaseC, dampC = [zero(z[1])], [zero(z[1])]
+      fC = factorise(a ∘ real(c ∘ Cp ∘ inv(c)); canonise=2, damping=true, phase=phaseC, damp=dampC)
+      @test dif(fC.a, f.a) < tol
+      logC = log(TI.divdiff(Cp.v[1], 1))
+      dphase = TI.cutdiff(complex(phaseC[1]) - complex(phase[1]) ∘ Cp + imag(logC)/(2*pi), 1)
+      ddamp = TI.cutdiff(complex(dampC[1]) - complex(damp[1]) ∘ Cp + real(logC), 1)
+      @test abs(rem(real(TI.scalar(dphase)), 1, RoundNearest)) < tol
+      @test TI.norm_tps(dphase - TI.scalar(dphase)) < tol*TI.norm_tps(phaseC[1])
+      @test TI.norm_tps(ddamp) < tol*TI.norm_tps(dampC[1])
+      # One turn later the same canonical form
+      phase1, damp1 = [zero(z[1])], [zero(z[1])]
+      f1 = factorise(m ∘ f.a; canonise=2, damping=true, phase=phase1, damp=damp1)
+      @test dif(f1.a, f.a) < tol
+      # with the phase and damping of the normal form inv(a) ∘ m ∘ a
+      same(t1, t2) = TI.norm_tps(TI.cutdiff(complex(t1) - t2, 1)) < tol*TI.norm_tps(t2)
+      logR = log(TI.divdiff((inv(c) ∘ inv(f.a) ∘ m ∘ f.a ∘ c).v[1], 1))
+      @test same(phase1[1], -imag(logR)/(2*pi))
+      @test same(damp1[1], -real(logR))
+      # Phase advance and damping around the ring: those of the second part are at the amplitude left
+      # after the first (r of the first part), not at the initial amplitude (control)
+      phasep, dampp = ([zero(z[1])], [zero(z[1])]), ([zero(z[1])], [zero(z[1])])
+      fp = factorise(m1 ∘ f.a; canonise=2, damping=true, phase=phasep[1], damp=dampp[1])
+      factorise(m2 ∘ fp.a; canonise=2, damping=true, phase=phasep[2], damp=dampp[2])
+      r1 = inv(c) ∘ fp.r ∘ c
+      turns = round(TI.scalar(phasep[1][1] + phasep[2][1] - phase1[1]))
+      @test same(phasep[1][1] + complex(phasep[2][1]) ∘ r1 - turns, complex(phase1[1]))
+      @test same(dampp[1][1] + complex(dampp[2][1]) ∘ r1, complex(damp1[1]))
+      @test !same(phasep[1][1] + phasep[2][1] - turns, complex(phase1[1]))
+      return d, phase1[1], damp1[1]
+    end
+    # The tunes and damping decrements of order 7 are those of order 9 (where known)
+    (d7, ph7, dm7), (_, ph9, dm9) = results
+    for (t7, t9) in ((ph7, ph9), (dm7, dm9))
+      @test TI.norm_tps(t7 - TI.cutdiff(TPS64(t9, d7), 1)) < tol*TI.norm_tps(t9)
+    end
+
+    # Against FPP (c_normal and c_full_canonise, with n_cai = -i for the same J), and tracking
+    err = map((0.08, 0.04)) do A
+      z = vars(Descriptor(2, 7))
+      p = z[2] + 0.4*z[1]^2 + 0.3*z[1]^3
+      rot = [cospi(2*0.29)*z[1] + sinpi(2*0.29)*p, cospi(2*0.29)*p - sinpi(2*0.29)*z[1]]
+      m = DAMap(v=[z[1], z[2]*exp(-0.1*z[1]^2)], nv=2) ∘ DAMap(v=exp(-0.05)*rot, nv=2)
+      a = factorise(normal(m); canonise=2, damping=true).a
+      phase, damp = [zero(z[1])], [zero(z[1])]
+      factorise(m ∘ a; canonise=2, damping=true, phase=phase, damp=damp)
+      # Coefficients of 1, J, J², J³. FPP: from inv(a) ∘ m ∘ a with its canonised a. (The phase that
+      # c_full_canonise returns has other terms in J³, 0.005722 and -0.001426: it adds the exponents)
+      nu = [TI.getm(phase[1], [k, k]) for k in 0:3]
+      alpha = [TI.getm(damp[1], [k, k]) for k in 0:3]
+      @test nu ≈ [0.29, -0.035882977734730, -0.011180231039662, 0.005609988877513] rtol=1e-11
+      @test alpha ≈ [0.05, 0.022620935450899, 0.000508427777078, -0.001419803562525] rtol=1e-11
+      @test [TI.getm(a.v[1], o) for o in ([1,0], [2,0], [3,0], [2,1], [1,2])] ≈ 
+            [1, -0.076341867075701, 0.009079408542809, -0.101412940442863, -0.014220228721578] rtol=1e-11
+      # 20 turns with m, against ζ -> ζ exp(-alpha(J) - 2πi nu(J)) in the coordinates of a
+      ev(m, x) = [sum(TI.getm(t, [i, j])*x[1]^i*x[2]^j for i in 0:7 for j in 0:7-i) for t in m.v]
+      x, zeta, ai = ev(a, [A, 0]), complex(A)/sqrt(2), inv(a)
+      maximum(1:20) do _
+        x = ev(m, x)
+        zeta *= exp(-evalpoly(abs2(zeta), alpha) - 2im*pi*evalpoly(abs2(zeta), nu))
+        abs(complex(ev(ai, x)...)/sqrt(2) - zeta)/A
+      end
+    end
+    @test err[1] < 1e-8
+    @test 100 < err[1]/err[2] < 150 # only the truncation: relative error O(A^7)
+end
+
 @testset "Total order above the order of the variables" begin
     # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
     # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the
@@ -233,9 +440,10 @@ end
       c = c_map(m)
       R = inv(c) ∘ inv(a) ∘ m ∘ a ∘ c
       f = factorise(a; canonise=2)
-      phase = [zero(m.v[1]), zero(m.v[1])]
+      phase, phased, damp = ([zero(m.v[1]), zero(m.v[1])] for _ in 1:3)
       factorise(m ∘ f.a; canonise=2, phase=phase)
-      return [inv(m).v[1:4]; R.v[1:4]; quat(R); f.a.v[1:4]], phase
+      factorise(m ∘ f.a; canonise=2, damping=true, phase=phased, damp=damp)
+      return [inv(m).v[1:4]; R.v[1:4]; quat(R); f.a.v[1:4]], [phase; phased; damp]
     end
     for dispersion in (0, 1)
       m = testmap(Descriptor(4, 6; np=2, po=3, ko=3, to=8), dispersion)
@@ -247,7 +455,7 @@ end
         monos = [o for o in Iterators.product(0:mo, 0:mo, 0:mo, 0:mo, 0:2, 0:2) if sum(o) <= maxo && TI.isvalidm(d, o)]
         dif(t, t0, ms) = maximum(o->abs(TI.getm(t, o) - TI.getm(t0, o)), ms)
         @test maximum(i->dif(res[i], ref[i], monos), eachindex(res)) < 1e-9
-        # Phases come from the terms of the map of one order more: 0 if the TPSA does not
+        # Phases and dampings come from the terms of the map of one order more: 0 if the TPSA does not
         # have the product with the variable
         known(o, i) = TI.isvalidm(d, o .+ ntuple(j->j == i, 6))
         for (j, t) in enumerate(phase)
