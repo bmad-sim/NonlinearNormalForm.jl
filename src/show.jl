@@ -1,36 +1,78 @@
-# Shows x below `used` lines of the display: a limited io (as in the REPL) gives x the height left,
-# less one line for a ⋮ after it. Returns the lines used then.
-function show_rest(io::IO, mime, x, used)
-  rows, cols = displaysize(io)
-  str = chomp(sprint(show, mime, x; context=IOContext(io, :displaysize => (rows - used - 1, cols))))
-  print(io, str)
-  return used + count('\n', str) + 1
+function show(io::IO, m::TaylorMap)
+  println(io, typeof(m),":")
+  #lines_used=Ref{Int}(2)
+  println(io, "Reference Orbit ", typeof(m.v0),":")
+  println(io, m.v0)
+  #lines_used += 1m 
+  #=
+  for i in 1:length(m.v0)
+    !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+    @printf(io, "%-3s  ", "$(i):"); println(io, m.v0[i])
+    lines_used[] += 1
+  end
+  =#
+  #!get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+  println(io)
+  #lines_used[] += 1
+  ndpt = coastidx(m)
+  if ndpt != -1
+    #!get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+    println("Last plane is coasting: variable #", ndpt, " is constant")
+    #lines_used[] += 1
+  end
+  #!get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+  println(io, "Orbital Ray ", typeof(m.v),":")
+  #lines_used[] += 1
+  println(io, m.v)
+#=
+  if eltype(m.v) <: TPS
+    !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+    def = true
+    for i in eachindex(m.v)
+      if !isassigned(m.v, i)
+        def = false
+      end
+    end
+    if def
+      GTPSA.show_map!(io, m.v, lines_used, true, 1:numvars(m))
+      !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || return
+    else
+      !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+      println(io)
+      lines_used[] += 1
+      !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+      println(io, "\tAtleast one $(eltype(m.v)) is undefined!")
+      lines_used[]+=1
+    end
+  else
+    for i in 1:length(m.v0)
+      !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+      @printf(io, "%-3s  ", "$(i):"); println(io, m.v[i])
+      lines_used[] += 1
+    end
+    !get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 ||  (println(io, "\t⋮"); return)
+  end
+=#
+
+  if !isnothing(m.q)
+    println(io)
+    #lines_used[]+= 1
+    #!get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+    println(io,typeof(m.q),":")
+    #lines_used[] += 1
+
+    println(io, m.q)
+    #!get(io, :limit, false) || lines_used[] < displaysize(io)[1]-5 || (println(io, "\t⋮"); return)
+    #GTPSA.show_map!(io, collect(m.q), lines_used, false, [" q0:"," q1:"," q2:"," q3:"])
+  end
+  
 end
 
-# A map: its fields, the TPSs as the TPSA package shows them
-function show(io::IO, mime::MIME"text/plain", m::TaylorMap)
-  # (no room for a further part: its title, its header and a few lines above the last 4 lines)
-  full(used) = get(io, :limit, false) && used + 11 > displaysize(io)[1] && (print(io, "\n⋮"); true)
-  println(io, typeof(m), ":")
-  if iscoasting(m)
-    println(io, "Last plane coasting: differential ", nvars(m)+1, " (energy-like) is a parameter")
-  end
-  println(io, "Reference orbit v0:")
-  used = show_rest(io, mime, m.v0, 2 + iscoasting(m))
-  full(used) && return
-  println(io)
-  println(io, "Orbital ray v:")
-  used = show_rest(io, mime, m.v, used + 1)
-  if !isnothing(m.q)
-    full(used) && return
-    println(io)
-    println(io, "Spin q:")
-    used = show_rest(io, mime, m.q, used + 1)
-  end
-  if !isnothing(m.s)
-    full(used) && return
-    println(io)
-    println(io, "Stochastic envelope s:")
-    show_rest(io, mime, m.s, used + 1)
-  end
+#=
+function show(io::IO, q::Quaternion{<:TPS})
+  println(io, "$(typeof(q)):")
+  GTPSA.show_map!(io, collect(q), Ref{Int}(1), false, [" q0:"," q1:"," q2:"," q3:"])
 end
+=#
+#show(io::IO, ::MIME"text/plain", q::Quaternion{<:TPS}) = (println(io, "$(typeof(q)):"); GTPSA.show_map!(io, collect(q), Ref{Int}(1), false, [" q0:"," q1:"," q2:"," q3:"]))
+
