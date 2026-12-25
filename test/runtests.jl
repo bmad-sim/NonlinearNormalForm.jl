@@ -69,6 +69,13 @@ end
     # [F,H] as operators
     @test norm(NNF.lb(F, H)*m - (F*(H*m) - H*(F*m))) < tol
     @test norm(NNF.lb(F, H)*m) > 1e-3
+    # with scalars in the spin parts the commutator of the quaternions is in it (above it is of
+    # order 4, truncated): h f - f h = 0.2*0.3*(x̂ŷ - ŷx̂) = 0.12 ẑ on the orbit
+    Hs = copy(H)
+    Hs.q.q1[0] = 0.2
+    @test norm(NNF.lb(Fs, Hs)*m - (Fs*(Hs*m) - Hs*(Fs*m))) < tol
+    @test TI.scalar(NNF.lb(Fs, Hs).q.q3) ≈ 0.12
+    @test norm(+m - m) == 0 && norm(+F - F) == 0
 
     # Real and complex arguments
     @test norm(F*complex(m) - complex(F*m)) < tol
