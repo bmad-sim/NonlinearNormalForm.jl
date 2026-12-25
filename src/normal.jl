@@ -190,9 +190,15 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
 
     # The choice here is 
     # We do a cross product of n0 and yhat:
-    n0 = TI.scalar.(vect(m1.q))
+    n0 = real.(TI.scalar.(vect(m1.q)))
     # normalize to 1 (without a spin rotation on the closed orbit, e.g. without bends, every axis is one)
     n0 = norm(n0) < 1e-14 ? one.(n0) .* SA[0, 1, 0] : n0/norm(n0)
+    # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (or along z,
+    # then x, if it is nearly horizontal: not by the sign of a rounding error)
+    k = findfirst(i -> abs(n0[i]) > 0.1, SA[2, 3, 1])
+    if n0[SA[2, 3, 1][k]] < 0
+      n0 = -n0
+    end
     alpha = acos(n0[2])
 
     nrm = sqrt(n0[1]^2+n0[3]^2)
@@ -207,8 +213,8 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # now concatenate m1:
     qs = setquat!(zero(m1.q), q=qr) # quaternion of the normalizing map
     q1 = inv(qs)*m1.q*qs # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
-    nu0 = 2*acos(TI.scalar(q1.q0))  # closed orbit spin tune ( i guess we could have gotten this earlier?)
-    # it is equal to  2*acos(Quaternion(scalar.(m.q)).q0) (i.e. before transforming)
+    # closed orbit spin tune: a rotation around n0, by a negative angle if n0 was reversed
+    nu0 = 2*atan(real(TI.scalar(q1.q2)), real(TI.scalar(q1.q0)))
     # Now we start killing the spin. The first step is to start with a map 
     # (identity in orbital because we are done with orbital) that does this zero order rotation
     qr_inv = setquat!(zero(m1.q), q=inv(Quaternion(TI.scalar.(q1))))
