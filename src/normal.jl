@@ -193,14 +193,13 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # The choice here is 
     # We do a cross product of n0 and yhat:
     n0 = real.(TI.scalar.(vect(m1.q)))
-    # normalize to 1. Without a spin rotation on the closed orbit (integer spin tune, e.g. without bends)
-    # n0 is not defined: every axis is invariant, and ŷ is taken as the axis of the frame
-    n0 = norm(n0) < 1e-14 ? oftype(n0, SA[0, 1, 0]) : n0/norm(n0)
+    iszero(n0) && error("The closed orbit spin tune is an integer: n0 is not defined")
+    n0 = n0/norm(n0) # normalize to 1
 
     nrm = sqrt(n0[1]^2+n0[3]^2)
     alpha = atan(nrm, n0[2]) # (acos(n0[2]) loses half of the digits near ŷ)
-    if nrm == 0 # n0 = ±yhat (e.g. a flat ring): any horizontal rotation axis, here x
-      qr = Quaternion(cos(alpha/2), sin(alpha/2), 0, 0)
+    if nrm == 0 # n0 = ±yhat (e.g. a flat ring): no rotation, or a half turn around any horizontal axis, here x
+      qr = n0[2] > 0 ? Quaternion(1, 0, 0, 0) : Quaternion(0, 1, 0, 0)
     else
       qr = Quaternion(cos(alpha/2), sin(alpha/2)*n0[3]/nrm, 0, -sin(alpha/2)*n0[1]/nrm)
     end
