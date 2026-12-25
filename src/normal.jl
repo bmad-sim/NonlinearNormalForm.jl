@@ -651,7 +651,7 @@ function _canonise_spin(a, canonise, spin_phase)
   a_in = a
   if down
     turn = one(a)
-    setquat!(turn.q, q=[0, -1, 0, 0])
+    setquat!(turn.q, q=Quaternion(0, -1, 0, 0))
     a = a ∘ turn
   end
   # 1) On the orbit (the variables at 0) the y component of the logarithm of the spin part vanishes
@@ -663,7 +663,7 @@ function _canonise_spin(a, canonise, spin_phase)
     K = atan(TI.par(a.q.q2, ords), TI.par(a.q.q0, ords))
   end
   g = one(a)
-  setquat!(g.q, q=[cos(K), zero(K), -sin(K), zero(K)])
+  setquat!(g.q, q=Quaternion(cos(K), zero(K), -sin(K), zero(K)))
   Kphase = K
   if canonise == 2
     # 2) In phasors, the terms of the amplitudes (and the parameters) of the y component of the
@@ -691,12 +691,12 @@ function _canonise_spin(a, canonise, spin_phase)
       q = q*Quaternion(cos(dK), zero(dK), -sin(dK), zero(dK))
     end
     K = K + real(Kp ∘ ci_map(a))
-    setquat!(g.q, q=[cos(K), zero(K), -sin(K), zero(K)])
+    setquat!(g.q, q=Quaternion(cos(K), zero(K), -sin(K), zero(K)))
     Kphase = Kphase + real(Kp) # (in the phasors, as the phases)
   end
   if down
     Kphase = -Kphase
-    setquat!(g.q, q=[cos(K), zero(K), sin(K), zero(K)])
+    setquat!(g.q, q=Quaternion(cos(K), zero(K), sin(K), zero(K)))
   end
   isnothing(spin_phase) || _add_spin_phase!(spin_phase, -Kphase/pi)
   return a_in ∘ g, g
