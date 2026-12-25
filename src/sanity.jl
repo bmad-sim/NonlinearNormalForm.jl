@@ -45,7 +45,9 @@ end
   if m isa TaylorMap
     x0types = map(v->eltype(v.v0), maps)
     if internal_promotion
-      outx0type = promote_type(x0types..., xnumtypes...) # reference orbit in composition is affected by orbital part
+      # reference orbit in composition is affected by orbital part, and by the number type of scalars
+      # (as promote_rule of a map and a number: complex for a complex scalar)
+      outx0type = promote_type(x0types..., xnumtypes..., map(TI.numtype, eltypes)...)
       eltype(m.v0) == outx0type || error("Output $(typeof(m)) reference orbit type $(eltype(m.v0)) must be $outx0type")
     else
       all(t->t==eltype(m.v0), x0types) || error("All reference orbit eltypes must be the same (output eltype is $(eltype(m.v0)))")
