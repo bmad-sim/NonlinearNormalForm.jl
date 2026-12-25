@@ -195,11 +195,15 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     n0 = real.(TI.scalar.(vect(m1.q)))
     iszero(n0) && error("The closed orbit spin tune is an integer: n0 is not defined")
     n0 = n0/norm(n0) # normalize to 1
+    # -n0 is as good an axis as n0, with the opposite spin tune: the one that points up (as in FPP)
+    if n0[2] < 0
+      n0 = -n0
+    end
 
     nrm = sqrt(n0[1]^2+n0[3]^2)
     alpha = atan(nrm, n0[2]) # (acos(n0[2]) loses half of the digits near ŷ)
-    if nrm == 0 # n0 = ±yhat (e.g. a flat ring): no rotation, or a half turn around any horizontal axis, here x
-      qr = n0[2] > 0 ? Quaternion(1, 0, 0, 0) : Quaternion(0, 1, 0, 0)
+    if nrm == 0 # n0 = yhat (e.g. a flat ring): no rotation
+      qr = Quaternion(1, 0, 0, 0)
     else
       qr = Quaternion(cos(alpha/2), sin(alpha/2)*n0[3]/nrm, 0, -sin(alpha/2)*n0[1]/nrm)
     end
@@ -209,8 +213,9 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # now concatenate m1:
     qs = setquat!(zero(m1.q), q=qr) # quaternion of the normalizing map
     q1 = inv(qs)*m1.q*qs # == Quaternion(scalar.(Qr*m.q*inv(Qr)))
-    # closed orbit spin tune: the angle of the rotation, now around ŷ (the angle of (q0, q2), not
-    # acos(q0), which loses half of the digits where the angle is near 0 or 2π)
+    # closed orbit spin tune: the angle of the rotation around n0, now along ŷ, negative if n0 was
+    # reversed (the angle of (q0, q2), not acos(q0), which has no sign and loses half of the digits
+    # where the angle is near 0 or 2π)
     nu0 = 2*atan(real(TI.scalar(q1.q2)), real(TI.scalar(q1.q0)))
     # Now we start killing the spin. The first step is to start with a map 
     # (identity in orbital because we are done with orbital) that does this zero order rotation
