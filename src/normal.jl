@@ -212,7 +212,8 @@ function normal(m::DAMap, order::Integer=totalord(m); res=nothing, spin_res=noth
     # The choice here is 
     # We do a cross product of n0 and yhat:
     n0 = real.(TI.scalar.(vect(m1.q)))
-    # normalize to 1 (without a spin rotation on the closed orbit, e.g. without bends, every axis is one)
+    # normalize to 1. Without a spin rotation on the closed orbit (integer spin tune, e.g. without bends)
+    # n0 is not defined: every axis is invariant, and ŷ is taken as the axis of the frame
     n0 = norm(n0) < 1e-14 ? oftype(n0, SA[0, 1, 0]) : n0/norm(n0)
 
     nrm = sqrt(n0[1]^2+n0[3]^2)
