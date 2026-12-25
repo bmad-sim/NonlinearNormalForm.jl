@@ -327,12 +327,6 @@ function factorise_a0(a)
   return a0
 end
 
-# m without its spin part, and m with the spin part 1 of the type of q (none if q is nothing). Both
-# with the TPSs of m, not copies
-_orbital(m::DAMap) = DAMap(m.v0, m.v, nothing, m.s)
-_unit_spin(m::DAMap, q::Quaternion) = DAMap(m.v0, m.v, one(q), m.s)
-_unit_spin(m::DAMap, ::Nothing) = m
-
 # The spin part of a: (I, a.q ∘ inv(a).v)
 function _as(a)
   as = one(a)
@@ -680,7 +674,11 @@ function _canonise_spin!(a, r, canonise, spin_phase)
     K = -K
     Kphase = -Kphase
   end
-  isnothing(spin_phase) || _add_spin_phase!(spin_phase, -Kphase/pi)
+  if spin_phase isa AbstractVector
+    spin_phase[1] -= Kphase/pi
+  elseif !isnothing(spin_phase)
+    TI.add!(spin_phase, spin_phase, -Kphase/pi)
+  end
   C, S = cos(K), sin(K)
   setquat!(a.q, q=_rotate_y(a.q, C, -S)) # a ∘ g
   if !isnothing(r) # inv(g) ∘ r, the spin part of r is 1 before
@@ -703,8 +701,6 @@ function _rotate_y(q, C, S)
   return Quaternion(q0, q1, q2, q3)
 end
 
-_add_spin_phase!(p::AbstractVector, x) = (p[1] += x; p)
-_add_spin_phase!(p, x) = TI.add!(p, p, x)
 
 """
     factorise(a::DAMap; canonise=-1, phase=nothing, damping=!isnothing(a.s), damp=nothing,
@@ -993,9 +989,10 @@ function factorise(
 
   # 2) canonise = 2: the nonlinear factors of the form of the normal form (step 2)
   # Go into phasor basis (the spin part of all these maps is 1: without it):
-  c = c_map(_orbital(r_cs))
-  ci = ci_map(_orbital(r_cs))
-  b1 = ci ∘ _orbital(fac.a2) ∘ c
+  a2 = DAMap(fac.a2.v0, fac.a2.v, nothing, fac.a2.s)
+  c = c_map(a2)
+  ci = ci_map(a2)
+  b1 = ci ∘ a2 ∘ c
 
   ords = similar(a.v, Int) # monomial orders
   id = one(b1)
@@ -1018,16 +1015,18 @@ function factorise(
     b1 = exp(-hr, b1)
     phi2 = exp(hr, id) ∘ phi2
   end
+  a2 = real(c ∘ b1 ∘ ci)
+  r_nonl = real(c ∘ phi2 ∘ ci)
   # (with the spin part 1 again)
-  fac = merge(fac, (; a2=_unit_spin(real(c ∘ b1 ∘ ci), a.q)))
-  r_nonl = _unit_spin(real(c ∘ phi2 ∘ ci), a.q)
+  fac = merge(fac, (; a2=DAMap(a2.v0, a2.v, fac.a2.q, a2.s)))
+  r_nonl = DAMap(r_nonl.v0, r_nonl.v, r_cs.q, r_nonl.s)
   # (also needed for the phase of a coasting beam)
   r = CR || (coast && !isnothing(phase)) ? r_nonl ∘ inv(r_cs) : nothing
 
   # 3) The phases and dampings of phi2 (step 3)
   # With damping phi2 also has a dilation that depends on the amplitudes. Both are functions of the
   # amplitudes in the coordinates of the input a, which the dilation in r_cs changes
-  to_cs = damping ? ci ∘ inv(_orbital(r_cs)) ∘ c : nothing
+  to_cs = damping ? ci ∘ inv(DAMap(r_cs.v0, r_cs.v, nothing, r_cs.s)) ∘ c : nothing
   for i in 1:div(nhv, 2)
     isnothing(phase) && isnothing(damp) && break
     rho = TI.divdiff(phi2.v[2*i-1], 2*i-1)
@@ -1043,7 +1042,7 @@ function factorise(
   end
   if !isnothing(phase)
     if coast
-      TI.add!(phase[end], phase[end], real((ci ∘ _orbital(r) ∘ c).v[nt]))
+      TI.add!(phase[end], phase[end], real(r.v[nt] ∘ c))
       TI.seti!(phase[end], 0, nt)
     end
   end

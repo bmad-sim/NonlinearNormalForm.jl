@@ -409,7 +409,7 @@ end
 """
     checksymp(M)
 
-Returns `tranpose(M)*S*M - S`, where `S` is the skew-symmetric matrix 
+Returns `transpose(M)*S*M - S`, where `S` is the skew-symmetric matrix 
 `S = blkdiag([0 1; -1 0], ...)`. If `M` is symplectic, then the result should be a matrix 
 containing all zeros. The non-symplectic parts of the matrix can be identified 
 by those nonzero elements in the result.
@@ -419,20 +419,35 @@ function checksymp(M)
   return res
 end
 
+"""
+    checksymp(m::TaylorMap)
+
+Returns `M*S*transpose(M) - S` with `M` the Jacobian matrix of the map `m` (as truncated power 
+series), i.e. `M[i,k]` is the derivative of `m.v[i]` with respect to the `k`-th variable. The element 
+`[i,j]` is the Poisson bracket of `m.v[i]` and `m.v[j]` minus `S[i,j]`. It is zero for a symplectic
+map. `checksymp(M)` of the matrix has the transposed matrix on the left instead: both are zero for
+the same matrices, but their nonzero elements differ.
+"""
 function checksymp(m::TaylorMap)
   nv = iscoasting(m) ? nvars(m) + 1 : nvars(m)
-  Sij = S(nv)
-  out = zeros(eltype(m.v), nv, nv)
   grad = [TI.deriv(m.v[i], k) for i in 1:nv, k in 1:nv]
-  for j in 1:nv
-    # per thesis, for given k (index) we sum
-    s1 = [sum([Sij[k,ell]*grad[j,ell] for ell in 1:nv]) for k in 1:nv]
-    for i in 1:nv
-      # (without the terms that the derivatives do not have)
-      out[i,j] = foldl(TI.cutdiff, 1:nv; init=sum([grad[i,k]*s1[k] for k in 1:nv]))
+  out = [zero(grad[i,j]) for i in 1:nv, j in 1:nv]
+  t = zero(first(grad))
+  # out[i,j] = [m.v[i], m.v[j]] - S[i,j] with the Poisson bracket, antisymmetric
+  for j in 1:nv, i in 1:j-1
+    TI.clear!(t)
+    for k in 1:2:nv
+      TI.@FastTPSA! t = t + grad[i,k]*grad[j,k+1] - grad[i,k+1]*grad[j,k]
     end
+    # (without the terms that the derivatives do not have)
+    for k in 1:nv
+      TI.cutdiff!(out[i,j], t, k)
+      t, out[i,j] = out[i,j], t
+    end
+    TI.@FastTPSA! out[i,j] = t - (isodd(i) && j == i+1)
+    TI.@FastTPSA! out[j,i] = -out[i,j]
   end
-  return out-S
+  return out
 end
 # =================================================================================== #
 # Block determinants and double diag (for damping)
