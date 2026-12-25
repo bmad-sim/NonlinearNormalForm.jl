@@ -106,3 +106,50 @@ function exp(q1::Quaternion)
   @warn "exp convergence not reached for $nmax iterations"
   return 
 end
+
+"""
+    _log_quaternion_factor(q) -> h
+
+Returns the factor `h` of the logarithm of the unit quaternion `q` of TPSs. With `q = (c, v)`, `c` the
+scalar part and `v` the vector part `(q1, q2, q3)`, the logarithm is `(0, h*v)`, i.e.
+`exp(Quaternion(0, h*q1, h*q2, h*q3)) = q`.
+
+For example, a rotation of the spin by an angle `θ` around the vertical axis is
+`q = (cos(θ/2), 0, sin(θ/2), 0)`. Its logarithm is `(0, 0, θ/2, 0)`, so `h = (θ/2)/sin(θ/2)`.
+
+In general `h = atan(|v|, c)/|v|`. This is not computed directly, because `|v|` (a square root) has no
+Taylor series where `v = 0` on the orbit. Instead:
+1. The angle is halved until it is small: `q^(1/2) = (1 + q)/|1 + q|`, and `log(q) = 2*log(q^(1/2))`.
+2. With `t = |v|²/c² = tan²(θ/2)` of the halved angle, `h = (1 - t/3 + t²/5 - ...)/c`, the series of
+   `atan(√t)/√t`.
+
+The angle `θ` is taken from 0 to 2π. A rotation by 2π (`q = -1`) is an error: every axis fits, so the
+logarithm is not defined.
+"""
+function _log_quaternion_factor(q)
+  c = q.q0
+  s = q.q1^2 + q.q2^2 + q.q3^2
+  f = one(c)
+  t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
+  for _ in 1:6 # (|v|/c = tan(θ/2), θ/2 <= π: 5 halvings are enough, tan(π/32)² < 0.01; 6 if |q| != 1)
+    small() && break
+    nrm2 = (1 + c)^2 + s
+    real(TI.scalar(nrm2)) < 1e-14 && break # (c = -1 up to rounding errors)
+    nrm = sqrt(nrm2)
+    f = f*2/nrm
+    c = (1 + c)/nrm
+    s = s/nrm^2
+    t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
+  end
+  small() || error("The logarithm of the quaternion is not defined (angle 2π)")
+  t = s/c^2
+  term = one(t)
+  h = one(t)
+  for j in 1:1000
+    term = -term*t
+    TI.add!(h, h, term/(2*j+1))
+    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return f*h/c
+  end
+  error("No convergence of the logarithm of the quaternion")
+end
