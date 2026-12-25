@@ -126,6 +126,28 @@ end
     @test isempty(Test.detect_ambiguities(NonlinearNormalForm))
 end
 
+@testset "Spin normal form without a spin rotation on the orbit" begin
+  # The spin part of a on the closed orbit (a function of the parameters), the vector e rotated by q
+  orbitq(a) = Quaternion([TI.par(a.q[i], zeros(Int, NNF.nvars(a))) for i in 1:4]...)
+  rotate(q, e) = (o = zero(q.q0); p = q*Quaternion(o, o+e[1], o+e[2], o+e[3])*inv(q); [p.q1, p.q2, p.q3])
+  # l, n, m (the invariant frame field) on the closed orbit: x̂, ŷ, ẑ rotated by the spin part
+  frame(a) = [rotate(orbitq(a), e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+
+  # Without a spin rotation on the closed orbit (here only with x) n0 is ŷ (it was NaN, an error)
+  let d = Descriptor(4, 2), x = vars(d), c = cos(0.7), s = sin(0.7)
+    one_, half = 1 + 0*x[1], 0.05*x[1]
+    m = DAMap(v=[c*x[1] + s*x[2], c*x[2] - s*x[1], 0.6*x[3] + 0.8*x[4], 0.6*x[4] - 0.8*x[3]],
+              q=[one_ - half*half/2, 0*x[1], half, 0*x[1]], nv=4)
+    @test TI.scalar.(frame(normal(m))[2]) ≈ [0, 1, 0]
+    # (but it has no derivative in a parameter that makes one: it was NaN)
+    dp = Descriptor(4, 2; np=1, po=1)
+    xp = [vars(dp); TI.mono(dp, 5)]
+    mp = DAMap(v=[c*xp[1] + s*xp[2], c*xp[2] - s*xp[1], 0.6*xp[3] + 0.8*xp[4], 0.6*xp[4] - 0.8*xp[3]],
+               q=[1 + 0*xp[1], 0.1*xp[5], 0*xp[1], 0*xp[1]], nv=4, np=1)
+    @test_throws "no derivatives in them" normal(mp)
+  end
+end
+
 @testset "Total order above the order of the variables" begin
     # Truncations of one map, with parameters δ and k, against the results with higher orders. With 
     # dispersion (a fixed point that depends on δ), the composition with the fixed point lowers the
