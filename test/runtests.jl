@@ -274,7 +274,7 @@ end
     return d
   end
   # For a coasting beam, the canonisation leaves the terms xᵢ²p and pxᵢ²p of t undetermined where
-  # p δ xᵢ is not in the TPSA (see the docstring of factorise), in phasors the terms Jᵢp: t without
+  # p δ xᵢ is not in the TPSA (see "Truncation" in factorise), in phasors the terms Jᵢp: t without
   # them
   function determined(t, nv, nhv; phasors=false)
     out = zero(t)
