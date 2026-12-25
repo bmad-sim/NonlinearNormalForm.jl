@@ -455,6 +455,23 @@ end
     @test norm(M'*S*M - S) < 1e-12 && maximum(abs, NNF.mat_eigen(M; error_unstable=false).values) > 1.0009
     @test_throws "unstable" normal(map_(K))
   end
+  # damping stronger than the growth: stable, but inside a stop band a mode still cannot be normalized (half-integer
+  # resonance; sum resonance with both planes damped equally)
+  for K in (planes(-0.99*[1.001 0; 0 1/1.001], 0.98*rot(1.1)), 0.99*resonance(1.001, 0.4))
+    @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+    @test_throws "cannot be normalized" normal(map_(K))
+  end
+  # planes on the sum resonance, coupled by a skew quadrupole: with unequal damping it can
+  skew = [1.0 0 0 0; 0 1 2e-3 0; 0 0 1 0; 2e-3 0 0 1]*planes(rot(0.4), rot(-0.4))
+  I2 = [1.0 0; 0 1]
+  K = planes(0.998*I2, 0.998*I2)*skew
+  @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+  @test_throws "cannot be normalized" normal(map_(K))
+  K = planes(0.998*I2, 0.996*I2)*skew
+  @test maximum(abs, NNF.mat_eigen(T*K/T; error_unstable=false).values) < 1
+  a = jacobian(normal(map_(K)))
+  R = a\(T*K/T)*a # two damped rotations
+  @test norm(R[1:2, 3:4]) + norm(R[3:4, 1:2]) < 1e-12
   F = NNF.mat_eigen(T*resonance(5.0, 1.5)/T; error_unstable=false)
   @test all(v -> abs(v'*S*v) < 1e-12, eachcol(F.vectors))
 end

@@ -59,7 +59,8 @@ function low_mat_eigen!(F, sort, phase_modes, error_unstable)
   num_unstable = moveback_unstable!(F)
 
   if num_unstable > 0 && error_unstable
-    error("At least one orbital eigenmode is linearly unstable!")
+    error("At least one orbital eigenmode cannot be normalized (v'Sv = 0): it is linearly unstable, or damped but \
+           inside a stop band (integer, half-integer or sum resonance)")
   end
 
   if sort
@@ -221,7 +222,9 @@ the `values` and `vectors` arrays in the Eigen struct, and returns their number.
 unstable modes of a symplectic map: those with real eigenvalues, and those of a coupled (sum) resonance, 
 whose complex eigenvalues are not on the unit circle. (Where the growth per turn is below about 
 `sqrt(eps)` rounding errors decide.) With damping that differs between the planes the modes of a 
-sum resonance can be normalized: the one that grows has a negative damping.
+sum resonance can be normalized: the one that grows has a negative damping. Damping that makes a mode
+inside a stop band stable does not make it normalizable if its eigenvalues are real (integer and 
+half-integer resonance), or if both planes are damped equally (sum resonance).
 
 Also: will pair complex conjugates if not already done.
 
