@@ -272,7 +272,8 @@ end
 zero(::Type{$t}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero($t{V0,V,Q,S}, getinit(m), nvars(m), m)
 
 # Copy ctor including optional TPSA init change
-function $t(m::TaylorMap; tpsa=getinit(m))
+# (the keyword init is the previous name of tpsa)
+function $t(m::TaylorMap; init=getinit(m), tpsa=init)
   V0 = typeof(m.v0)
   V = similar_eltype(typeof(m.v), TI.init_tps_type(eltype(V0), tpsa))
   Q = isnothing(m.q) ? Nothing : Quaternion{TI.init_tps_type(eltype(V0), tpsa)}
@@ -284,7 +285,8 @@ end
 
 # Kwarg ctor:
 function $t(;
-  tpsa=nothing,
+  init=nothing, # (the previous name of tpsa)
+  tpsa=init,
   nv::Union{Integer,Nothing}=nothing,
   np::Union{Integer,Nothing}=nothing,
   v0::Union{AbstractArray,Nothing}=nothing,
