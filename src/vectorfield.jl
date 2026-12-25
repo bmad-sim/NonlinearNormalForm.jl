@@ -126,7 +126,8 @@ zero(::Type{VectorField}, F::VectorField{V,Q}) where {V,Q} = _zero(VectorField{V
 zero(::Type{VectorField}, m::TaylorMap{V0,V,Q,S}) where {V0,V,Q,S} = _zero(VectorField{similar_eltype(V0,eltype(V)),Q}, getinit(m), nvars(m))
 
 # Copy ctor including optional TPSA init change
-function VectorField(F::VectorField; tpsa=getinit(F))
+# (the keyword init is the previous name of tpsa)
+function VectorField(F::VectorField; init=getinit(F), tpsa=init)
   V = similar_eltype(typeof(F.v), TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa))
   Q = isnothing(F.q) ? Nothing : Quaternion{TI.init_tps_type(TI.numtype(eltype(F.v)), tpsa)}
   out_F = _zero(VectorField{V,Q}, tpsa, nvars(F))
@@ -136,7 +137,8 @@ end
 
 # Kwarg ctor
 function VectorField(;
-  tpsa=nothing,
+  init=nothing, # (the previous name of tpsa)
+  tpsa=init,
   v::Union{AbstractVector,Nothing}=nothing,
   v_matrix::Union{AbstractMatrix,UniformScaling,Nothing}=nothing,
   q::Union{Quaternion,AbstractVector,UniformScaling,Nothing}=nothing,

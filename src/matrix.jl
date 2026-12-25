@@ -218,8 +218,10 @@ end
 
 Moves back the eigenvectors `v` that cannot be normalized, those with `v'*S*v = 0`, to the end of 
 the `values` and `vectors` arrays in the Eigen struct, and returns their number. These are the 
-unstable modes: those with real eigenvalues, and those of a coupled (sum) resonance, whose complex 
-eigenvalues are not on the unit circle. (Damped modes can be normalized.)
+unstable modes of a symplectic map: those with real eigenvalues, and those of a coupled (sum) resonance, 
+whose complex eigenvalues are not on the unit circle. (Where the growth per turn is below about 
+`sqrt(eps)` rounding errors decide.) With damping that differs between the planes the modes of a 
+sum resonance can be normalized: the one that grows has a negative damping.
 
 Also: will pair complex conjugates if not already done.
 
