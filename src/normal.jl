@@ -581,38 +581,6 @@ function equilibrium_moments(m::DAMap, a::DAMap=normal(m,1))
   return real((A*C)*Σc*transpose(A*C))
 end
 
-# The factor h of the logarithm (0, h*v) of the unit quaternion q = (c, v) of TPSs: h = atan(|v|, c)/|v|,
-# without the square root of |v|² (which fails for |v| -> 0 on the orbit, n0 along ŷ). Each halving
-# q^(1/2) = (1 + q)/|1 + q| halves the angle (log q = 2 log q^(1/2)); then the series of atan(√t)/√t in
-# t = |v|²/c², the square of the tangent of the halved angle
-function _log_factor(q)
-  c = q.q0
-  s = q.q1^2 + q.q2^2 + q.q3^2
-  f = one(c)
-  t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
-  small() = real(TI.scalar(c)) > 0 && 0 <= t0 < 0.01
-  for _ in 1:6 # (|v|/c = tan(θ/2), θ/2 <= π: 5 halvings are enough, tan(π/32)² < 0.01; 6 if |q| != 1)
-    small() && break
-    nrm2 = (1 + c)^2 + s
-    real(TI.scalar(nrm2)) < 1e-14 && break # (c = -1 up to rounding errors)
-    nrm = sqrt(nrm2)
-    f = f*2/nrm
-    c = (1 + c)/nrm
-    s = s/nrm^2
-    t0 = real(TI.scalar(s))/real(TI.scalar(c))^2
-  end
-  small() || error("The logarithm of the quaternion is not defined (angle 2π)")
-  t = s/c^2
-  term = one(t)
-  h = one(t)
-  for j in 1:1000
-    term = -term*t
-    TI.add!(h, h, term/(2*j+1))
-    TI.norm_tps(term) <= eps(real(TI.scalar(h)))*TI.norm_tps(h) && return f*h/c
-  end
-  error("No convergence of the logarithm of the quaternion")
-end
-
 # Returns the rotation map to put a in Courant Snyder form 
 # The phase advance can be acquired from this map by atan(r11,r22), etc etc
 # Factors the map to: as ∘ a0 ∘ a1 ∘ a2 ∘ r . Spin canonise not yet implemented

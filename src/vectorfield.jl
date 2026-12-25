@@ -404,7 +404,7 @@ function log!(
   # logarithm of the quaternion q at each point (a rotation by a large angle is far from 1 + log)
   sub!(F, m1, I)
   if !isnothing(m1.q)
-    h = _log_factor(m1.q)
+    h = _log_quaternion_factor(m1.q)
     setquat!(F.q, q=[zero(h), m1.q.q1*h, m1.q.q2*h, m1.q.q3*h])
   end
 

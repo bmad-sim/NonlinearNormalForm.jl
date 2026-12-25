@@ -78,13 +78,13 @@ end
         @test norm(L - G) < (θ < 6 ? tol : 100*tol)
         # the first guess of the spin part is the logarithm of the quaternion
         q = exp(G.q)
-        h = NNF._log_factor(q)
+        h = NNF._log_quaternion_factor(q)
         @test norm(VectorField(v=0*F.v, q=Quaternion(0*h, h*q.q1, h*q.q2, h*q.q3) - G.q)) < (θ < 6 ? tol : 100*tol)
       end
     end
     # not defined for a rotation by 2π, up to rounding errors and exactly
     for ε in (1e-9, 0)
-      @test_throws "angle 2π" NNF._log_factor(Quaternion(-1 + 0*x[1], 0*x[1], ε + 0*x[1], 0*x[1]))
+      @test_throws "angle 2π" NNF._log_quaternion_factor(Quaternion(-1 + 0*x[1], 0*x[1], ε + 0*x[1], 0*x[1]))
     end
 
     # [F,H] as operators
