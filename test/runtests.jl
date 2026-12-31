@@ -7,6 +7,11 @@ using Test, GTPSA
 include("readfpp.jl")
 
 @testset "Composition and inversion" begin
+    # The inverse of a small matrix is the same as inv, also of triangular ones
+    A = [2.0 1.0 0.5 0.0; -0.3 1.5 0.2 0.1; 0.4 0.0 1.2 -0.7; 0.1 0.3 -0.2 0.9]
+    for B in (A, [i <= j ? A[i,j] : 0.0 for i in 1:4, j in 1:4], [i == j ? A[i,j] : 0.0 for i in 1:4, j in 1:4], A .+ 0.1im .* A')
+        @test NNF.matinv(B) ≈ inv(B)
+    end
     d = Descriptor(1, 2; np=1, po=2, ko=2, to=2) 
     x1 = vars(d)[1]
     m1 = DAMap(v=[1+2*x1+2*x1^2], v0=[4])
