@@ -145,17 +145,23 @@ end
     @test norm(F*complex(m) - complex(F*m)) < tol
     @test norm(exp(F, complex(m)) - complex(exp(F, m))) < tol
 
-    # Quaternions of TPSs (with @FastTPSA) against the generic methods of ReferenceFrameRotations
+    # Quaternions of TPSs (with @FastTPSA) against the products of the units: i*j = k, j*k = i, k*i = j, i*i = -1
     q1 = Quaternion(1 + x[1], 0.2 + x[2], 0.3 + x[3]*k, -0.4 + x[4])
     q2 = Quaternion(0.5 + x[3], -0.2 + x[1]^2, 0.7 + x[2], 0.1 + k)
-    rfr(f, args...) = invoke(f, Tuple{map(_->Quaternion, args)...}, args...)
     same(a, b) = all(i->TI.norm_tps(a[i]-b[i]) < tol, 1:4)
+    units = ((1, 1), (1, 2), (1, 3), (1, 4)), ((1, 2), (-1, 1), (1, 4), (-1, 3)), ((1, 3), (-1, 4), (-1, 1), (1, 2)),
+            ((1, 4), (1, 3), (-1, 2), (-1, 1)) # (sign, component) of the product of the units i and j
+    p = [zero(k) for _ in 1:4]
+    for i in 1:4, j in 1:4
+      sgn, c = units[i][j]
+      p[c] += sgn*(q1[i]*q2[j])
+    end
     q = zero(q1)
     NNF.mul!(q, q1, q2)
-    @test same(q, rfr(*, q1, q2)) && same(q1*q2, rfr(*, q1, q2))
+    @test same(q, p) && same(q1*q2, p)
     NNF.inv!(q, q1)
-    @test same(q, rfr(inv, q1)) && same(inv(q1), rfr(inv, q1))
-    @test TI.norm_tps(norm(q1) - rfr(norm, q1)) < tol
+    @test same(q*q1, one(q1)) && same(q1*q, one(q1)) && same(q, inv(q1))
+    @test TI.norm_tps(norm(q1)^2 - sum(c->c^2, q1)) < tol
     # zero and one in the TPSA of the quaternion, not the current Descriptor
     Descriptor(1, 1)
     z, o = zero(q1), one(q1)
@@ -167,6 +173,14 @@ end
       @test sh(q1) == head*split(sh(collect(q1)), '\n'; limit=2)[2]
       @test !occursin("Vector", sh(q1)) && occursin("Descriptor", sh(q1))
     end
+
+    # Quaternions of numbers: a rotation by π/2 around y turns z to x. Mixed number types are promoted
+    qy = Quaternion(cos(pi/4), 0, sin(pi/4), 0)
+    @test qy isa Quaternion{Float64} && collect(qy*Quaternion(0, 0, 0, 1)*inv(qy)) ≈ [0, 1, 0, 0]
+    @test exp(Quaternion(0, 0, pi/4, 0)) ≈ qy && inv(qy)*qy ≈ one(qy) && norm(qy) ≈ 1
+    @test 2*qy == qy + qy == qy/0.5 && qy - qy == zero(qy) == -zero(qy) && qy*one(qy) == qy == Quaternion(collect(qy))
+    @test hash(qy) == hash(Quaternion(collect(qy)))
+    @test (2 .* qy) isa Vector{Float64} && NNF.vect(qy) == [0, sin(pi/4), 0]
 
     q_map = [0 1 0 0; 1 0 0 2; 0 0 3 0; 0 0 0 0]
     @test [DAMap(tpsa=d, nv=4, v=x, q_map=q_map).q[i][j] for i in 1:4, j in 1:4] == q_map
