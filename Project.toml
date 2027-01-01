@@ -1,14 +1,13 @@
 name = "NonlinearNormalForm"
 uuid = "05e19671-dec8-4f15-984f-54eaa6ca64be"
 authors = ["Matt Signorelli"]
-version = "0.6.1"
+version = "0.7.0"
 
 [deps]
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 Reexport = "189a3867-3050-52da-a836-e630ba90ab69"
-ReferenceFrameRotations = "74f56ac7-18b3-5285-802d-d4bd4f104033"
 SkewLinearAlgebra = "5c889d49-8c60-4500-9d10-5d3a22e2f4b9"
 StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 TPSAInterface = "575459ea-959c-4603-9b15-d63fb6693033"
@@ -19,7 +18,6 @@ GTPSA = "2"
 LinearAlgebra = "1.10"
 Printf = "1.10"
 Reexport = "1"
-ReferenceFrameRotations = "3"
 SkewLinearAlgebra = "1"
 StaticArrays = "1"
 TPSAInterface = "0.4.1"

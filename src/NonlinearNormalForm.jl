@@ -34,8 +34,6 @@ using LinearAlgebra,
       StaticArrays,
       DelimitedFiles
       
-using ReferenceFrameRotations: Quaternion, vect
-
 export        TaylorMap, 
               Quaternion,    
               TPSAMap, 
@@ -93,9 +91,9 @@ const DEFAULT_NVARS = 6
 
 #include("utils/quaternion.jl")
 
+include("quaternion.jl")
 include("map.jl")
 include("vectorfield.jl")
-include("quaternion.jl")
 include("utils.jl")
 #include("show.jl")
 include("matrix.jl")

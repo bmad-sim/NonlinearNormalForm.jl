@@ -1,8 +1,34 @@
-#=
+"""
+    Quaternion(q0, q1, q2, q3)
+    Quaternion(q)
 
-Special quaternion routines for NonlinearNormalForm
+The quaternion `q0 + q1*i + q2*j + q3*k`, of numbers or of truncated power series. `q` is a vector of 
+the four components. As a unit quaternion it is the rotation of a spin vector `n`: `q*Quaternion(0, n...)*inv(q)`.
 
-=#
+It can be indexed (`q[1]` is `q0`) and iterated over its components, and has `+`, `-`, `*`, `/`, `inv`, 
+`norm`, `exp`, `zero` and `one`.
+"""
+struct Quaternion{T}
+  q0::T
+  q1::T
+  q2::T
+  q3::T
+end
+Quaternion(q0, q1, q2, q3) =
+  Quaternion{promote_type(typeof(q0), typeof(q1), typeof(q2), typeof(q3))}(q0, q1, q2, q3)
+Quaternion(q::AbstractVector) = Quaternion(q...)
+
+convert(::Type{Quaternion{T}}, q::Quaternion) where {T} = Quaternion{T}(q...)
+
+# A collection of its four components (also in broadcasts, whose result is a Vector)
+Base.eltype(::Type{Quaternion{T}}) where {T} = T
+Base.length(::Quaternion) = 4
+Base.getindex(q::Quaternion, i::Integer) = getfield(q, i)
+Base.iterate(q::Quaternion, i=1) = i > 4 ? nothing : (q[i], i + 1)
+Base.broadcastable(q::Quaternion) = collect(q)
+
+# The vector part
+vect(q::Quaternion) = SVector(q.q1, q.q2, q.q3)
 
 # TO-DO: use MQuaternion (mutable quaternion) when ready
 function TI.compose!(q::Quaternion, q1::Quaternion, m1::AbstractArray)
@@ -37,8 +63,8 @@ function inv!(q::Quaternion, q1::Quaternion)
   return
 end
 
-# Quaternions of TPSs: with the temporaries of the TPSA package, and zero, one with the TPSA of q1
-function *(q1::Quaternion{<:TI.AbstractTPS}, q2::Quaternion{<:TI.AbstractTPS})
+# With the temporaries of the TPSA package for TPSs
+function *(q1::Quaternion, q2::Quaternion)
   TI.@FastTPSA begin
     qf0 = q1.q0 * q2.q0 - q1.q1 * q2.q1 - q1.q2 * q2.q2 - q1.q3 * q2.q3
     qf1 = q1.q0 * q2.q1 + q1.q1 * q2.q0 + q1.q2 * q2.q3 - q1.q3 * q2.q2
@@ -48,9 +74,7 @@ function *(q1::Quaternion{<:TI.AbstractTPS}, q2::Quaternion{<:TI.AbstractTPS})
   return Quaternion(qf0, qf1, qf2, qf3)
 end
 
-norm(q1::Quaternion{<:TI.AbstractTPS}) = TI.@FastTPSA sqrt(q1.q0^2 + q1.q1^2 + q1.q2^2 + q1.q3^2)
-
-function inv(q1::Quaternion{<:TI.AbstractTPS})
+function inv(q1::Quaternion)
   TI.@FastTPSA begin
     qf0 = q1.q0 * q1.q0 + q1.q1 * q1.q1 + q1.q2 * q1.q2 + q1.q3 * q1.q3
     qf1 = -q1.q1/qf0
@@ -61,18 +85,31 @@ function inv(q1::Quaternion{<:TI.AbstractTPS})
   return Quaternion(qf0, qf1, qf2, qf3)
 end
 
-zero(q1::Quaternion{<:TI.AbstractTPS}) = Quaternion(zero(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
-one(q1::Quaternion{<:TI.AbstractTPS}) = Quaternion(one(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
++(q1::Quaternion, q2::Quaternion) = Quaternion(q1.q0 + q2.q0, q1.q1 + q2.q1, q1.q2 + q2.q2, q1.q3 + q2.q3)
+-(q1::Quaternion, q2::Quaternion) = Quaternion(q1.q0 - q2.q0, q1.q1 - q2.q1, q1.q2 - q2.q2, q1.q3 - q2.q3)
+-(q::Quaternion) = Quaternion(-q.q0, -q.q1, -q.q2, -q.q3)
+*(a::Number, q::Quaternion) = Quaternion(a*q.q0, a*q.q1, a*q.q2, a*q.q3)
+*(q::Quaternion, a::Number) = a*q
+/(q::Quaternion, a::Number) = Quaternion(q.q0/a, q.q1/a, q.q2/a, q.q3/a)
+==(q1::Quaternion, q2::Quaternion) = all(q1[i] == q2[i] for i in 1:4)
+Base.hash(q::Quaternion, h::UInt) = hash((q...,), h)
+Base.isapprox(q1::Quaternion, q2::Quaternion; kw...) = all(isapprox(q1[i], q2[i]; kw...) for i in 1:4)
+
+norm(q1::Quaternion) = TI.@FastTPSA sqrt(q1.q0^2 + q1.q1^2 + q1.q2^2 + q1.q3^2)
+
+# (from the components: the type of a TPS may not tell its TPSA)
+zero(q1::Quaternion) = Quaternion(zero(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
+one(q1::Quaternion) = Quaternion(one(q1.q0), zero(q1.q1), zero(q1.q2), zero(q1.q3))
 
 # Its components q0, q1, q2, q3 as the TPSA package shows several TPSs together (that is by a vector of 
 # them; without its first line "4-element Vector": a quaternion is not a vector)
-function show(io::IO, q::Quaternion{<:TI.AbstractTPS})
+function show(io::IO, q::Quaternion)
   v = collect(q)
   println(io, typeof(q), " (q0, q1, q2, q3):")
   print(io, chopprefix(sprint(show, v; context=io), summary(v)*":\n"))
 end
 
-function show(io::IO, mime::MIME"text/plain", q::Quaternion{<:TI.AbstractTPS})
+function show(io::IO, mime::MIME"text/plain", q::Quaternion)
   v = collect(q)
   println(io, typeof(q), " (q0, q1, q2, q3):")
   print(io, chopprefix(sprint(show, mime, v; context=io), summary(v)*":\n"))

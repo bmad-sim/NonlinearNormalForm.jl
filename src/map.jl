@@ -36,8 +36,8 @@ a `TaylorMap`. Henceforth we will generically refer to this type as a `TPS`
 Because the TPS type is `mutable` and `TPSAInterface.jl` provides in-place functions for modifying 
 TPSs, at the lowest level, all operations on `TaylorMap`s are in-place for performance. Therefore, 
 the `v` and `q` arrays which contain TPSs may be `immutable`, e.g. the orbital ray `v` may be an 
-`SVector` from the `StaticArrays.jl` package, and the `Quaternion` type which is taken from 
-`ReferenceFrameRotations.jl` is already `immutable`. The default for the orbital ray is `SVector`.
+`SVector` from the `StaticArrays.jl` package, and the `Quaternion` type is already `immutable`. The 
+default for the orbital ray is `SVector`.
 The `v0` and `s` arrays contain `immutable` number types, and so these arrays MUST be `mutable`.
 """
 abstract type TaylorMap{V0<:AbstractVector,V<:AbstractVector,Q<:Union{Quaternion,Nothing},S<:Union{AbstractMatrix,Nothing}} end 
