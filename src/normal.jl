@@ -689,7 +689,7 @@ function _canonise_spin!(a, r, canonise, spin_phase, c=nothing, ci=nothing, to_c
   for (u, w) in ((q.q0, q.q2), (q.q1, q.q3)) # a.q * (C, 0, -S, 0)
     TI.@FastTPSA! t = u*C + w*S
     TI.@FastTPSA! w = w*C - u*S
-    TI.copy!(u, t)
+    TI.copy_tps!(u, t)
   end
   if !isnothing(r) # (the spin part of r is 1 before)
     setquat!(r.q, q=Quaternion(cos(Kr), zero(Kr), sin(Kr), zero(Kr)))
