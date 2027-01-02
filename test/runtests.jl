@@ -5,6 +5,7 @@ using TPSAInterface: TPSAInterface as TI
 using Test, GTPSA
 
 include("readfpp.jl")
+include("wrapped_tpsa.jl")
 
 @testset "Composition and inversion" begin
     # The inverse of a small matrix is the same as inv, also of triangular ones
@@ -768,6 +769,34 @@ end
       @test TI.norm_tps(complex(nu[1]) + atan(r.q.q2/r.q.q0)/pi) < tol
       @test norm(f.a ∘ f.r - m ∘ a) < tol
       @test !damping || norm(f.a - a) < tol
+    end
+  end
+end
+
+@testset "Another TPSA library" begin
+  # The same numbers as with GTPSA, bitwise, with types without the supertypes of TPSAInterface (wrapped_tpsa.jl). A damped map
+  # of two planes with spin and a parameter k
+  Re = WrappedTPSA.Re
+  @test !(Re <: TI.AbstractTPS)
+  function oneturn(T)
+    d = Descriptor(4, 3; np=1, po=3, to=3)
+    x1, p1, x2, p2, k = [T(TI.mono(d, i)) for i in 1:5]
+    c(q, a, b) = 0.99*(cospi(2q)*a + sinpi(2q)*b)
+    b1, b2 = p1 - 0.3*x1^2 + 0.3*x2^2 + 0.1*k*x1, p2 + 0.6*x1*x2 - 0.2*k*x2
+    n = (0.2*x1, 0.43 + 0.3*x2 + 0.1*k, 0.1*p1)
+    s = 1/sqrt(1 + n[1]^2 + n[2]^2 + n[3]^2)
+    return DAMap(v=[c(0.29, x1, b1), c(0.29, b1, -x1), c(0.37, x2, b2), c(0.37, b2, -x2)], q=[s, s*n[1], s*n[2], s*n[3]], nv=4, np=1)
+  end
+  numbers(t) = [TI.geti(t, i) for i in 0:TI.nmonos(t)-1]
+  numbers(m::DAMap) = [numbers.(m.v); [numbers(m.q[i]) for i in 1:4]]
+  m, m2 = oneturn(identity), oneturn(Re)
+  a, a2 = normal(m), normal(m2)
+  @test eltype(a2.v) == Re && numbers(a) == numbers(a2)
+  @test numbers(inv(a) ∘ m ∘ a) == numbers(inv(a2) ∘ m2 ∘ a2)
+  for canonise in 0:2
+    f, f2 = factorise(a; canonise, damping=true), factorise(a2; canonise, damping=true)
+    for k in (:as, :a0, :a1, :a2, :a, :r)
+      @test numbers(f[k]) == numbers(f2[k])
     end
   end
 end
